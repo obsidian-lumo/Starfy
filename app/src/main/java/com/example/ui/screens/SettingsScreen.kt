@@ -1,5 +1,20 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,14 +28,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -28,7 +46,6 @@ import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -40,10 +57,6 @@ import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,17 +74,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.VpnQuickToggleActivity
+import com.example.service.StarfyTileService
 import com.example.ui.VpnViewModel
+import com.example.ui.components.StarfyLogoBadge
 import com.example.ui.theme.AppThemeColor
 import com.example.ui.theme.CornerStyle
 import com.example.ui.theme.SpeedUnit
 import com.example.ui.theme.ThemeMode
+import com.example.ui.util.cosmicBounceClick
+import com.example.ui.util.cosmicCardColor
+import com.example.ui.util.rememberSmoothFlingBehavior
+import com.example.ui.util.rememberSmoothLazyListState
 
 private val DNS_OPTIONS = listOf(
     "Cloudflare (1.1.1.1)",
@@ -90,6 +117,7 @@ private val PROTOCOL_OPTIONS = listOf(
 @Composable
 fun SettingsScreen(
     viewModel: VpnViewModel,
+    listState: LazyListState = rememberSmoothLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
@@ -110,29 +138,29 @@ fun SettingsScreen(
     }
 
     val effectiveSelectedColor = settings.themeColor.compatibleWith(isDarkActive)
+    val flingBehavior = rememberSmoothFlingBehavior()
+    val cardBg = cosmicCardColor()
 
+    val context = LocalContext.current
     var showDnsDialog by remember { mutableStateOf(false) }
     var showProtocolDialog by remember { mutableStateOf(false) }
+    var showTileManualDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
+        state = listState,
+        flingBehavior = flingBehavior,
         modifier = modifier
             .fillMaxSize()
             .testTag("settings_screen"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "header_appearance", contentType = "header") {
             SettingsCategoryHeader(title = "Оформление и кастомизация")
         }
 
-        item(key = "card_appearance", contentType = "card") {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+        item(key = "card_palette", contentType = "palette_card") {
+            SettingsCard(cardBg = cardBg) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -163,8 +191,10 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     LazyRow(
+                        flingBehavior = flingBehavior,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
                         items(
                             items = availablePalettes,
@@ -172,39 +202,20 @@ fun SettingsScreen(
                             contentType = { "color_swatch" }
                         ) { colorOption ->
                             val isSelected = !settings.dynamicColor && effectiveSelectedColor == colorOption
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(colorOption.primary)
-                                    .clickable { viewModel.setThemeColor(colorOption) }
-                                    .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        shape = CircleShape
-                                    )
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Выбрано: ${colorOption.title}",
-                                        tint = colorOption.onPrimary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
+                            PaletteSwatchItem(
+                                colorOption = colorOption,
+                                isSelected = isSelected,
+                                onSelect = { viewModel.setThemeColor(colorOption) }
+                            )
                         }
                     }
+                }
+            }
+        }
 
-                    Spacer(modifier = Modifier.height(18.dp))
-                    SettingsDivider()
-                    Spacer(modifier = Modifier.height(14.dp))
-
+        item(key = "card_theme_corners", contentType = "theme_corners") {
+            SettingsCard(cardBg = cardBg) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = "Режим интерфейса",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -217,37 +228,22 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ThemeMode.entries.forEach { mode ->
-                            val isSelected = settings.themeMode == mode
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.setThemeMode(mode, systemIsDark) },
-                                label = { Text(mode.title, fontSize = 12.sp) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = when (mode) {
-                                            ThemeMode.DARK -> Icons.Default.DarkMode
-                                            ThemeMode.LIGHT -> Icons.Default.LightMode
-                                            ThemeMode.SYSTEM -> Icons.Default.ColorLens
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                            CosmicChoiceChip(
+                                selected = settings.themeMode == mode,
+                                label = mode.title,
+                                icon = when (mode) {
+                                    ThemeMode.DARK -> Icons.Default.DarkMode
+                                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                                    ThemeMode.SYSTEM -> Icons.Default.ColorLens
                                 },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                shape = MaterialTheme.shapes.small,
+                                onClick = { viewModel.setThemeMode(mode, systemIsDark) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-                    SettingsDivider()
+                    Spacer(modifier = Modifier.height(14.dp))
+                    SettingsDivider(horizontalPadding = 0.dp)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
@@ -262,26 +258,11 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CornerStyle.entries.forEach { style ->
-                            val isSelected = settings.cornerStyle == style
-                            FilterChip(
-                                selected = isSelected,
+                            CosmicChoiceChip(
+                                selected = settings.cornerStyle == style,
+                                label = style.title,
+                                icon = Icons.Default.RoundedCorner,
                                 onClick = { viewModel.setCornerStyle(style) },
-                                label = { Text(style.title, fontSize = 11.sp) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.RoundedCorner,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -290,22 +271,42 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "card_display_tuning", contentType = "card") {
-            SettingsCard {
-                if (isDarkActive) {
-                    SettingsSwitchItem(
-                        icon = Icons.Default.Contrast,
-                        title = "Чистый чёрный (AMOLED)",
-                        subtitle = "Отключает фоновые оттенки для абсолютного чёрного (#000000) и экономии энергии OLED экранов",
-                        checked = settings.amoledMode,
-                        onCheckedChange = { viewModel.setAmoledMode(it) }
-                    )
+        item(key = "card_display_tuning", contentType = "switch_card") {
+            SettingsCard(cardBg = cardBg) {
+                SettingsSwitchItem(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "Звёздный космос на фоне",
+                    subtitle = "Мерцающие созвездия и космическое сияние на всех экранах Starfy",
+                    checked = settings.starfieldEnabled,
+                    onCheckedChange = { viewModel.setStarfieldEnabled(it) }
+                )
 
-                    SettingsDivider()
+                SettingsDivider()
+
+                AnimatedVisibility(
+                    visible = isDarkActive,
+                    enter = expandVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(tween(200)),
+                    exit = shrinkVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeOut(tween(150))
+                ) {
+                    Column {
+                        SettingsSwitchItem(
+                            icon = Icons.Default.Contrast,
+                            title = "Глубокий вакуум (AMOLED)",
+                            subtitle = "Абсолютно чёрный космос (#000000) для контрастных звёзд и экономии OLED-экрана",
+                            checked = settings.amoledMode,
+                            onCheckedChange = { viewModel.setAmoledMode(it) }
+                        )
+
+                        SettingsDivider()
+                    }
                 }
 
                 SettingsSwitchItem(
-                    icon = Icons.Default.AutoAwesome,
+                    icon = Icons.Default.ColorLens,
                     title = "Динамические цвета (Material You)",
                     subtitle = "Извлекать цвета интерфейса из обоев устройства (Android 12+)",
                     checked = settings.dynamicColor,
@@ -318,8 +319,8 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = "Интерфейс и графики")
         }
 
-        item(key = "card_interface", contentType = "card") {
-            SettingsCard {
+        item(key = "card_speed_unit", contentType = "speed_unit_card") {
+            SettingsCard(cardBg = cardBg) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -350,26 +351,21 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SpeedUnit.entries.forEach { unit ->
-                            val isSelected = settings.speedUnit == unit
-                            FilterChip(
-                                selected = isSelected,
+                            CosmicChoiceChip(
+                                selected = settings.speedUnit == unit,
+                                label = unit.title,
+                                icon = null,
                                 onClick = { viewModel.setSpeedUnit(unit) },
-                                label = { Text(unit.title, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
+            }
+        }
 
-                SettingsDivider()
-
+        item(key = "card_graph_haptics", contentType = "switch_card") {
+            SettingsCard(cardBg = cardBg) {
                 SettingsSwitchItem(
                     icon = Icons.Default.Timeline,
                     title = "Живой график скорости",
@@ -394,8 +390,8 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = "Маршрутизация и правила")
         }
 
-        item(key = "card_routing", contentType = "card") {
-            SettingsCard {
+        item(key = "card_routing", contentType = "switch_card") {
+            SettingsCard(cardBg = cardBg) {
                 SettingsSwitchItem(
                     icon = Icons.Default.AltRoute,
                     title = "Обход российских сервисов",
@@ -412,8 +408,8 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = "Безопасность и сеть")
         }
 
-        item(key = "card_security", contentType = "card") {
-            SettingsCard {
+        item(key = "card_security", contentType = "security_card") {
+            SettingsCard(cardBg = cardBg) {
                 SettingsSwitchItem(
                     icon = Icons.Default.Lock,
                     title = "Kill Switch",
@@ -448,8 +444,8 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = "Поведение приложения")
         }
 
-        item(key = "card_behavior", contentType = "card") {
-            SettingsCard {
+        item(key = "card_behavior", contentType = "switch_card") {
+            SettingsCard(cardBg = cardBg) {
                 SettingsSwitchItem(
                     icon = Icons.Default.PlayArrow,
                     title = "Авто-подключение",
@@ -474,29 +470,139 @@ fun SettingsScreen(
             }
         }
 
+        // Moved to bottom of settings list per user request
+        item(key = "header_quick_controls", contentType = "header") {
+            SettingsCategoryHeader(title = stringResource(R.string.settings_header_quick_controls))
+        }
+
+        item(key = "card_quick_controls", contentType = "quick_controls_card") {
+            SettingsCard(cardBg = cardBg) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .cosmicBounceClick(pressedScale = 0.985f) {
+                            StarfyTileService.requestAddTileToControlPanel(context) { outcome ->
+                                when (outcome) {
+                                    StarfyTileService.AddTileOutcome.ADDED -> {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.qs_tile_added_toast),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    StarfyTileService.AddTileOutcome.ALREADY_ADDED -> {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.qs_tile_already_added_toast),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    StarfyTileService.AddTileOutcome.NEEDS_MANUAL_ADD -> {
+                                        showTileManualDialog = true
+                                    }
+                                    StarfyTileService.AddTileOutcome.DISMISSED -> Unit
+                                }
+                            }
+                        }
+                        .padding(16.dp)
+                        .testTag("add_qs_tile_button"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_qs_starfy),
+                            contentDescription = stringResource(R.string.settings_add_qs_tile_title),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_add_qs_tile_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_add_qs_tile_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                SettingsDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .cosmicBounceClick(pressedScale = 0.985f) {
+                            val supported = VpnQuickToggleActivity.requestPinToggleShortcut(context)
+                            val msgRes = if (supported) {
+                                R.string.shortcut_pinned_toast
+                            } else {
+                                R.string.shortcut_not_supported_toast
+                            }
+                            Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(16.dp)
+                        .testTag("pin_vpn_shortcut_button"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AddToHomeScreen,
+                        contentDescription = stringResource(R.string.settings_pin_shortcut_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_pin_shortcut_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_pin_shortcut_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+        }
+
         item(key = "card_about", contentType = "about") {
-            SettingsCard {
+            SettingsCard(cardBg = cardBg) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    StarfyLogoBadge(size = 40.dp)
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            text = "Twelve VPN",
+                            text = "Starfy ✦",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Версия 1.2 • Нативный Xray Core с VLESS Reality и Hysteria",
+                            text = "Версия 2.0 Cosmic • Нативный Xray Core с VLESS Reality и Hysteria 2",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -589,6 +695,151 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showTileManualDialog) {
+        AlertDialog(
+            onDismissRequest = { showTileManualDialog = false },
+            title = { Text(stringResource(R.string.qs_tile_manual_hint_title)) },
+            text = { Text(stringResource(R.string.qs_tile_manual_hint_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { showTileManualDialog = false },
+                    modifier = Modifier.testTag("qs_tile_manual_hint_ok_button")
+                ) {
+                    Text(stringResource(R.string.qs_tile_manual_hint_ok))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PaletteSwatchItem(
+    colorOption: AppThemeColor,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    val scaleState = animateFloatAsState(
+        targetValue = if (isSelected) 1.08f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "swatch_scale"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isSelected) 3.dp else 1.dp,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "swatch_border"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = tween(180),
+        label = "swatch_border_color"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .cosmicBounceClick(
+                pressedScale = 0.90f,
+                shape = CircleShape,
+                onClick = onSelect
+            )
+            .background(colorOption.primary, CircleShape)
+            .border(
+                width = borderWidth,
+                color = borderColor,
+                shape = CircleShape
+            )
+    ) {
+        AnimatedVisibility(
+            visible = isSelected,
+            enter = scaleIn(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeIn(tween(140)),
+            exit = scaleOut(tween(110)) + fadeOut(tween(110))
+        ) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = "Выбрано: ${colorOption.title}",
+                tint = colorOption.onPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CosmicChoiceChip(
+    selected: Boolean,
+    label: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "chip_bg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "chip_fg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "chip_border"
+    )
+    val shape = MaterialTheme.shapes.small
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(36.dp)
+            .cosmicBounceClick(
+                pressedScale = 0.95f,
+                shape = shape,
+                onClick = onClick
+            )
+            .background(bg, shape)
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = 8.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+        }
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -597,22 +848,22 @@ private fun SettingsCategoryHeader(title: String) {
         text = title,
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
     )
 }
 
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ),
-        modifier = Modifier.fillMaxWidth()
+private fun SettingsCard(
+    cardBg: Color,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(cardBg)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            content()
-        }
+        content()
     }
 }
 
@@ -674,7 +925,7 @@ private fun SettingsClickableItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .cosmicBounceClick(pressedScale = 0.985f, onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -702,9 +953,9 @@ private fun SettingsClickableItem(
 }
 
 @Composable
-private fun SettingsDivider() {
+private fun SettingsDivider(horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp) {
     HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        modifier = Modifier.padding(horizontal = 16.dp)
+        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier.padding(horizontal = horizontalPadding)
     )
 }

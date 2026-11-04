@@ -3,19 +3,33 @@ package com.example.ui.screens
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,13 +43,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
@@ -63,31 +76,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.model.ConnectionState
 import com.example.model.SubscriptionInfo
 import com.example.model.VpnServer
 import com.example.ui.VpnViewModel
+import com.example.ui.components.OrbitalStarRingCanvas
+import com.example.ui.components.StarfyLogoBadge
 import com.example.ui.theme.SpeedUnit
 import com.example.ui.theme.StatusConnected
 import com.example.ui.theme.StatusConnecting
 import com.example.ui.util.FormatUtils
+import com.example.ui.util.cosmicCardColor
+import com.example.ui.util.cosmicElevatedSurfaceColor
+import com.example.ui.util.cosmicPressScale
+import com.example.ui.util.rememberSmoothFlingBehavior
+import com.example.ui.util.rememberSmoothLazyListState
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun HomeScreen(
@@ -95,6 +122,7 @@ fun HomeScreen(
     onNavigateToServers: () -> Unit,
     onNavigateToSubscription: () -> Unit,
     onToggleConnection: () -> Unit,
+    listState: LazyListState = rememberSmoothLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
@@ -105,9 +133,20 @@ fun HomeScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
+    val flingBehavior = rememberSmoothFlingBehavior()
     var inputUrl by remember { mutableStateOf("") }
+    val cardColor = cosmicCardColor(0.64f)
+
+    // Hoist banner painter outside LazyColumn so scrolling never re-decodes the bitmap
+    val bannerPainter: Painter? = if (!subscriptionInfo.isConfigured) {
+        painterResource(id = R.drawable.img_starfy_cosmos_banner)
+    } else {
+        null
+    }
 
     LazyColumn(
+        state = listState,
+        flingBehavior = flingBehavior,
         modifier = modifier
             .fillMaxSize()
             .testTag("home_screen"),
@@ -115,115 +154,137 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (!subscriptionInfo.isConfigured) {
+        if (!subscriptionInfo.isConfigured && bannerPainter != null) {
             item(key = "onboarding_card", contentType = "onboarding") {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    colors = CardDefaults.cardColors(containerColor = cardColor),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            modifier = Modifier.size(56.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(126.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.AddLink,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = "Добро пожаловать в Twelve VPN",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Вставьте ссылку на вашу персональную подписку VLESS / Hysteria для загрузки серверов",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        OutlinedTextField(
-                            value = inputUrl,
-                            onValueChange = { inputUrl = it },
-                            placeholder = { Text("https://...", fontSize = 13.sp) },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        val clip = clipboard.primaryClip
-                                        if (clip != null && clip.itemCount > 0) {
-                                            inputUrl = clip.getItemAt(0).text?.toString()?.trim() ?: ""
+                            Image(
+                                painter = bannerPainter,
+                                contentDescription = "Звёздный космос Starfy",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithCache {
+                                        val gradient = Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, cardColor)
+                                        )
+                                        onDrawBehind {
+                                            drawRect(brush = gradient)
                                         }
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentPaste,
-                                        contentDescription = "Вставить из буфера",
-                                        tint = MaterialTheme.colorScheme.primary
+                            )
+                            StarfyLogoBadge(
+                                size = 50.dp,
+                                containerColor = cosmicElevatedSurfaceColor(),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 6.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Добро пожаловать в Starfy ✦",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Вставьте ссылку на вашу подписку VLESS / Reality / Hysteria и путешествуйте по сети со скоростью света",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            OutlinedTextField(
+                                value = inputUrl,
+                                onValueChange = { inputUrl = it },
+                                placeholder = { Text("https://...", fontSize = 13.sp) },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            val clip = clipboard.primaryClip
+                                            if (clip != null && clip.itemCount > 0) {
+                                                inputUrl = clip.getItemAt(0).text?.toString()?.trim() ?: ""
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentPaste,
+                                            contentDescription = "Вставить из буфера",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Button(
+                                onClick = {
+                                    if (inputUrl.isNotBlank()) {
+                                        viewModel.setSubscriptionUrl(inputUrl.trim())
+                                    } else {
+                                        Toast.makeText(context, "Вставьте ссылку подписки", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                enabled = !isRefreshing,
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (isRefreshing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Загрузка...")
+                                } else {
+                                    Text(
+                                        "✦ Загрузить серверы",
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Button(
-                            onClick = {
-                                if (inputUrl.isNotBlank()) {
-                                    viewModel.setSubscriptionUrl(inputUrl.trim())
-                                } else {
-                                    Toast.makeText(context, "Вставьте ссылку подписки", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            enabled = !isRefreshing,
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (isRefreshing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Загрузка...")
-                            } else {
-                                Text(
-                                    "Загрузить серверы",
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
                         }
                     }
@@ -249,7 +310,7 @@ fun HomeScreen(
         }
 
         selectedServer?.let { srv ->
-            item(key = "selected_server_${srv.id}", contentType = "selected_server") {
+            item(key = "selected_server_card_slot", contentType = "selected_server") {
                 SelectedServerCard(
                     server = srv,
                     onClick = onNavigateToServers
@@ -260,8 +321,12 @@ fun HomeScreen(
         item(key = "live_traffic_section", contentType = "traffic") {
             AnimatedVisibility(
                 visible = connectionState == ConnectionState.CONNECTED,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(140))
+                enter = expandVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) + fadeIn(tween(220)),
+                exit = shrinkVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) + fadeOut(tween(160))
             ) {
                 LiveTrafficSection(
                     viewModel = viewModel,
@@ -297,17 +362,29 @@ private fun ConnectionHeroSection(
     val isConnected = connectionState == ConnectionState.CONNECTED
     val isConnecting = connectionState == ConnectionState.CONNECTING
 
-    val primaryStatusColor = when (connectionState) {
+    val targetStatusColor = when (connectionState) {
         ConnectionState.CONNECTED -> StatusConnected
         ConnectionState.CONNECTING -> StatusConnecting
         ConnectionState.DISCONNECTING -> StatusConnecting
         ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.primary
     }
 
+    val primaryStatusColor by animateColorAsState(
+        targetValue = targetStatusColor,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "hero_status_color"
+    )
+
+    val coreContainerColor by animateColorAsState(
+        targetValue = if (isConnected) StatusConnected else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "hero_core_bg"
+    )
+
     val radialBrush = remember(primaryStatusColor) {
         Brush.radialGradient(
             colors = listOf(
-                primaryStatusColor.copy(alpha = 0.35f),
+                primaryStatusColor.copy(alpha = 0.32f),
                 Color.Transparent
             )
         )
@@ -322,35 +399,61 @@ private fun ConnectionHeroSection(
         )
     }
 
+    val pillShape = remember { RoundedCornerShape(20.dp) }
+    val coreInteraction = remember { MutableInteractionSource() }
+    val isCorePressed by coreInteraction.collectIsPressedAsState()
+
+    val coreScaleState = animateFloatAsState(
+        targetValue = when {
+            isCorePressed -> 0.92f
+            isConnected -> 1.04f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "hero_core_scale"
+    )
+
+    val statusText = when {
+        !isConfigured -> "✦ ТРЕБУЕТСЯ ПОДПИСКА"
+        connectionState == ConnectionState.CONNECTED -> "✦ ЗАЩИЩЕНО • НА ОРБИТЕ"
+        connectionState == ConnectionState.CONNECTING -> "✦ ВЫХОД НА ОРБИТУ…"
+        connectionState == ConnectionState.DISCONNECTING -> "✦ СХОД С ОРБИТЫ…"
+        else -> "✦ НЕ ЗАЩИЩЕНО • ОТКЛЮЧЕНО"
+    }
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(vertical = 12.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = primaryStatusColor.copy(alpha = 0.15f),
-            border = androidx.compose.foundation.BorderStroke(1.dp, primaryStatusColor.copy(alpha = 0.4f)),
-            modifier = Modifier.padding(bottom = 24.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .padding(bottom = 22.dp)
+                .clip(pillShape)
+                .background(primaryStatusColor.copy(alpha = 0.14f))
+                .border(1.dp, primaryStatusColor.copy(alpha = 0.4f), pillShape)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(primaryStatusColor)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(primaryStatusColor)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            AnimatedContent(
+                targetState = statusText,
+                transitionSpec = {
+                    (slideInVertically(tween(200)) { h -> h / 2 } + fadeIn(tween(200)))
+                        .togetherWith(slideOutVertically(tween(160)) { h -> -h / 2 } + fadeOut(tween(150)))
+                },
+                label = "status_pill_text"
+            ) { label ->
                 Text(
-                    text = when {
-                        !isConfigured -> "ТРЕБУЕТСЯ ПОДПИСКА"
-                        connectionState == ConnectionState.CONNECTED -> "ЗАЩИЩЕНО • ПОДКЛЮЧЕНО"
-                        connectionState == ConnectionState.CONNECTING -> "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ…"
-                        connectionState == ConnectionState.DISCONNECTING -> "ОТКЛЮЧЕНИЕ…"
-                        else -> "НЕ ЗАЩИЩЕНО • ОТКЛЮЧЕНО"
-                    },
+                    text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
@@ -363,28 +466,43 @@ private fun ConnectionHeroSection(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(200.dp)
+                .size(224.dp)
                 .testTag("vpn_toggle_button")
         ) {
-            // Only animate on GPU RenderNode when actively connected/connecting; 0 idle CPU usage
-            if (isConnected || isConnecting) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isConnected || isConnecting,
+                enter = fadeIn(tween(320)) + scaleIn(initialScale = 0.84f, animationSpec = tween(320)),
+                exit = fadeOut(tween(240)) + scaleOut(targetScale = 0.84f, animationSpec = tween(240))
+            ) {
                 PulseHaloRing(color = primaryStatusColor)
             }
 
+            OrbitalStarRingCanvas(
+                color = primaryStatusColor,
+                isActive = isConnected || isConnecting,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Box(
                 modifier = Modifier
-                    .size(160.dp)
+                    .size(164.dp)
                     .clip(CircleShape)
                     .background(radialBrush)
             )
 
             Surface(
                 onClick = onToggle,
+                interactionSource = coreInteraction,
                 shape = CircleShape,
-                color = if (isConnected) StatusConnected else MaterialTheme.colorScheme.surfaceVariant,
-                shadowElevation = 10.dp,
+                color = coreContainerColor,
+                tonalElevation = 6.dp,
                 modifier = Modifier
                     .size(136.dp)
+                    .graphicsLayer {
+                        val s = coreScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .border(
                         width = 3.dp,
                         brush = borderBrush,
@@ -395,69 +513,81 @@ private fun ConnectionHeroSection(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (isConnecting) {
-                        CircularProgressIndicator(
-                            color = StatusConnecting,
-                            modifier = Modifier.size(44.dp),
-                            strokeWidth = 3.5.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.PowerSettingsNew,
-                            contentDescription = "Подключиться к VPN",
-                            modifier = Modifier.size(54.dp),
-                            tint = if (isConnected) Color.White else primaryStatusColor
-                        )
+                    AnimatedContent(
+                        targetState = isConnecting,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.78f, animationSpec = tween(200)) + fadeIn(tween(200)))
+                                .togetherWith(scaleOut(targetScale = 0.78f, animationSpec = tween(150)) + fadeOut(tween(150)))
+                        },
+                        label = "core_icon_transition"
+                    ) { connecting ->
+                        if (connecting) {
+                            CircularProgressIndicator(
+                                color = StatusConnecting,
+                                modifier = Modifier.size(44.dp),
+                                strokeWidth = 3.5.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.PowerSettingsNew,
+                                contentDescription = "Подключиться в Starfy",
+                                modifier = Modifier.size(54.dp),
+                                tint = if (isConnected) Color.White else primaryStatusColor
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        Text(
-            text = when {
-                !isConfigured -> "Добавьте ссылку на подписку для начала"
-                connectionState == ConnectionState.CONNECTED -> "Нажмите кнопку, чтобы отключить VPN"
-                connectionState == ConnectionState.CONNECTING -> "Установка защищённого соединения…"
-                connectionState == ConnectionState.DISCONNECTING -> "Завершение сеанса…"
-                else -> "Нажмите для мгновенного подключения"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        val hintText = when {
+            !isConfigured -> "Добавьте ссылку на подписку для старта"
+            connectionState == ConnectionState.CONNECTED -> "Космический туннель активен • Нажмите для отключения"
+            connectionState == ConnectionState.CONNECTING -> "Установка защищённого звёздного канала…"
+            connectionState == ConnectionState.DISCONNECTING -> "Завершение полёта…"
+            else -> "Нажмите на ядро для мгновенного запуска"
+        }
+
+        AnimatedContent(
+            targetState = hintText,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            label = "hero_hint_text"
+        ) { hint ->
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
 @Composable
 private fun PulseHaloRing(color: Color) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.22f,
+    // Read strictly inside graphicsLayer to avoid any recomposition or layout pass
+    val progressState = infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
+            animation = tween(1700, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulseScale"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.42f,
-        targetValue = 0.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
+        label = "pulseProgress"
     )
 
     Box(
         modifier = Modifier
             .size(188.dp)
             .graphicsLayer {
-                scaleX = pulseScale
-                scaleY = pulseScale
-                alpha = pulseAlpha
+                val progress = progressState.value
+                val scale = 1f + 0.22f * progress
+                scaleX = scale
+                scaleY = scale
+                alpha = 0.40f - 0.34f * progress
                 shape = CircleShape
                 clip = true
             }
@@ -470,14 +600,19 @@ private fun SelectedServerCard(
     server: VpnServer,
     onClick: () -> Unit
 ) {
+    val cardBg = cosmicCardColor(0.64f)
+    val badgeShape = remember { RoundedCornerShape(6.dp) }
+    val pingShape = remember { RoundedCornerShape(12.dp) }
+    val interactionSource = remember { MutableInteractionSource() }
+
     Card(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-        ),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
         modifier = Modifier
             .fillMaxWidth()
+            .cosmicPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
             .testTag("selected_server_card")
     ) {
         Row(
@@ -486,14 +621,14 @@ private fun SelectedServerCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.size(48.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(text = server.flag, fontSize = 24.sp)
-                }
+                Text(text = server.flag, fontSize = 24.sp)
             }
 
             Spacer(modifier = Modifier.width(14.dp))
@@ -508,31 +643,27 @@ private fun SelectedServerCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(end = 8.dp)
-                    ) {
-                        Text(
-                            text = "${server.protocol} • ${server.security.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    Text(
+                        text = "${server.protocol} • ${server.security.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .clip(badgeShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
 
                     if (server.trafficMultiplier != "x1") {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = server.trafficMultiplier,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        Text(
+                            text = server.trafficMultiplier,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
                     }
                 }
             }
@@ -543,28 +674,26 @@ private fun SelectedServerCard(
                     ping < 90 -> StatusConnecting
                     else -> MaterialTheme.colorScheme.error
                 }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = pingColor.copy(alpha = 0.15f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, pingColor.copy(alpha = 0.3f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(pingShape)
+                        .background(pingColor.copy(alpha = 0.14f))
+                        .border(1.dp, pingColor.copy(alpha = 0.3f), pingShape)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(pingColor)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "$ping ms",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = pingColor
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(pingColor)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "$ping ms",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = pingColor
+                    )
                 }
             }
         }
@@ -577,14 +706,17 @@ private fun LiveTrafficSection(
     speedUnit: SpeedUnit,
     showLiveGraph: Boolean
 ) {
-    // Isolated collection: 1-second traffic ticks only recompose this child section, not HomeScreen LazyColumn
     val trafficStats by viewModel.trafficStats.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (showLiveGraph) {
+        AnimatedVisibility(
+            visible = showLiveGraph,
+            enter = expandVertically() + fadeIn(tween(180)),
+            exit = shrinkVertically() + fadeOut(tween(140))
+        ) {
             LiveSpeedWaveCard(
                 speedBps = trafficStats.downloadSpeedBps,
                 speedUnit = speedUnit
@@ -605,7 +737,7 @@ private fun LiveTrafficSection(
 
             TrafficMetricCard(
                 icon = Icons.Default.ArrowUpward,
-                iconTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                iconTint = MaterialTheme.colorScheme.primary,
                 title = "Отдача",
                 value = FormatUtils.formatSpeed(trafficStats.uploadSpeedBps, speedUnit),
                 modifier = Modifier.weight(1f)
@@ -643,42 +775,40 @@ private fun TrafficMetricCard(
     value: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    val cardBg = cosmicCardColor()
+    Row(
         modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
+            .background(cardBg)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(iconTint.copy(alpha = 0.15f))
         ) {
-            Surface(
-                shape = CircleShape,
-                color = iconTint.copy(alpha = 0.15f),
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -689,46 +819,47 @@ private fun LiveSpeedWaveCard(
     speedUnit: SpeedUnit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
+    val cardBg = cosmicCardColor()
 
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(cardBg)
+            .padding(14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Timeline,
-                        contentDescription = null,
-                        tint = primaryColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "График скорости в реальном времени",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Timeline,
+                    contentDescription = null,
+                    tint = primaryColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = FormatUtils.formatSpeed(speedBps, speedUnit),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = primaryColor
+                    text = "График скорости в реальном времени",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            SpeedWaveCanvas(
-                isFlowing = speedBps > 0,
-                primaryColor = primaryColor
+            Text(
+                text = FormatUtils.formatSpeed(speedBps, speedUnit),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = primaryColor
             )
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SpeedWaveCanvas(
+            isFlowing = speedBps > 0,
+            primaryColor = primaryColor
+        )
     }
 }
 
@@ -738,51 +869,65 @@ private fun SpeedWaveCanvas(
     primaryColor: Color
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "wave_anim")
-    val phase by infiniteTransition.animateFloat(
+    val phaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = 2f * Math.PI.toFloat(),
+        targetValue = 2f * PI.toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            animation = tween(durationMillis = 2100, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "phase"
     )
-    val reusablePath = remember { Path() }
+    val ampFactorState = animateFloatAsState(
+        targetValue = if (isFlowing) 1f else 0.28f,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "wave_amp"
+    )
 
-    Canvas(
+    Spacer(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-    ) {
-        val width = size.width
-        val height = size.height
-        val midY = height / 2f
-        val amplitude = (height / 2.8f) * (if (isFlowing) 1f else 0.25f)
+            .height(48.dp)
+            .drawWithCache {
+                val wavePath = Path()
+                val fillPath = Path()
+                val stroke = Stroke(width = 2.5f.dp.toPx(), cap = StrokeCap.Round)
+                val fillBrush = Brush.verticalGradient(
+                    colors = listOf(primaryColor.copy(alpha = 0.24f), Color.Transparent)
+                )
+                val steps = 40
+                val dx = size.width / steps
+                val midY = size.height * 0.52f
 
-        reusablePath.reset()
-        val steps = 48
-        val dx = width / steps
+                onDrawBehind {
+                    val phase = phaseState.value
+                    val amplitude = (size.height * 0.34f) * ampFactorState.value
+                    wavePath.reset()
+                    fillPath.reset()
 
-        for (i in 0..steps) {
-            val x = i * dx
-            val angle = (i.toFloat() / steps) * 4f * Math.PI.toFloat() + phase
-            val y = midY + kotlin.math.sin(angle).toFloat() * amplitude
-            if (i == 0) {
-                reusablePath.moveTo(x, y)
-            } else {
-                reusablePath.lineTo(x, y)
+                    for (i in 0..steps) {
+                        val x = i * dx
+                        val t = i.toFloat() / steps
+                        val y = midY +
+                            sin(t * 4f * PI.toFloat() + phase) * amplitude * 0.75f +
+                            sin(t * 2f * PI.toFloat() - phase * 0.5f) * amplitude * 0.25f
+                        if (i == 0) {
+                            wavePath.moveTo(x, y)
+                            fillPath.moveTo(x, size.height)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            wavePath.lineTo(x, y)
+                            fillPath.lineTo(x, y)
+                        }
+                    }
+                    fillPath.lineTo(size.width, size.height)
+                    fillPath.close()
+
+                    drawPath(path = fillPath, brush = fillBrush)
+                    drawPath(path = wavePath, color = primaryColor, style = stroke)
+                }
             }
-        }
-
-        drawPath(
-            path = reusablePath,
-            color = primaryColor,
-            style = Stroke(
-                width = 2.5f.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-        )
-    }
+    )
 }
 
 @Composable
@@ -790,14 +935,23 @@ private fun SubscriptionPreviewCard(
     subscriptionInfo: SubscriptionInfo,
     onClick: () -> Unit
 ) {
+    val cardBg = cosmicCardColor(0.64f)
+    val activeBadgeShape = remember { RoundedCornerShape(8.dp) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val animatedProgress by animateFloatAsState(
+        targetValue = subscriptionInfo.usageRatio,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "home_sub_progress"
+    )
+
     Card(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-        ),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
         modifier = Modifier
             .fillMaxWidth()
+            .cosmicPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
             .testTag("subscription_preview_card")
     ) {
         Column(
@@ -811,12 +965,7 @@ private fun SubscriptionPreviewCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Bolt,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    StarfyLogoBadge(size = 28.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = subscriptionInfo.title,
@@ -825,23 +974,21 @@ private fun SubscriptionPreviewCard(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = StatusConnected.copy(alpha = 0.15f)
-                ) {
-                    Text(
-                        text = "Активна",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = StatusConnected,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                Text(
+                    text = "Активна",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = StatusConnected,
+                    modifier = Modifier
+                        .clip(activeBadgeShape)
+                        .background(StatusConnected.copy(alpha = 0.15f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
             LinearProgressIndicator(
-                progress = { subscriptionInfo.usageRatio },
+                progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
@@ -873,31 +1020,30 @@ private fun SubscriptionPreviewCard(
 
 @Composable
 private fun AnnouncementBanner(announcement: String) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    val cardBg = cosmicCardColor(0.45f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(cardBg)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+            .padding(14.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .size(20.dp)
-                    .padding(top = 2.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = announcement,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 18.sp
-            )
-        }
+        Icon(
+            imageVector = Icons.Default.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(20.dp)
+                .padding(top = 2.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = announcement,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 18.sp
+        )
     }
 }

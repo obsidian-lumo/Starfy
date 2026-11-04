@@ -5,13 +5,15 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.SubscriptionRepository
+import com.example.data.VpnQuickStore
 import com.example.model.AppSettings
 import com.example.model.ConnectionState
 import com.example.model.ServerCategory
 import com.example.model.SubscriptionInfo
 import com.example.model.VpnServer
 import com.example.model.VpnTrafficStats
-import com.example.service.TwelveVpnService
+import com.example.service.StarfyTileService
+import com.example.service.StarfyVpnService
 import com.example.ui.theme.AppThemeColor
 import com.example.ui.theme.CornerStyle
 import com.example.ui.theme.SpeedUnit
@@ -35,7 +37,7 @@ class VpnViewModel(
     application: Application
 ) : AndroidViewModel(application) {
 
-    private val prefs = application.getSharedPreferences("twelve_vpn_prefs", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences("starfy_prefs", Context.MODE_PRIVATE)
     private val repository: SubscriptionRepository = SubscriptionRepository(application)
 
     companion object {
@@ -54,12 +56,13 @@ class VpnViewModel(
         private const val PREF_SPEED_UNIT = "pref_speed_unit"
         private const val PREF_HAPTIC = "pref_haptic"
         private const val PREF_SHOW_GRAPH = "pref_show_graph"
+        private const val PREF_STARFIELD = "pref_starfield"
 
         private val EUROPE_CODES = setOf("AT", "DE", "NL", "PL", "LT", "SE", "EE", "EU", "GB", "FR", "CH")
     }
 
-    val connectionState: StateFlow<ConnectionState> = TwelveVpnService.connectionState
-    val trafficStats: StateFlow<VpnTrafficStats> = TwelveVpnService.trafficStats
+    val connectionState: StateFlow<ConnectionState> = StarfyVpnService.connectionState
+    val trafficStats: StateFlow<VpnTrafficStats> = StarfyVpnService.trafficStats
 
     private val _servers = MutableStateFlow<List<VpnServer>>(emptyList())
     val servers: StateFlow<List<VpnServer>> = _servers.asStateFlow()
@@ -120,7 +123,8 @@ class VpnViewModel(
             cornerStyle = savedCornerStyle,
             speedUnit = savedSpeedUnit,
             hapticFeedback = prefs.getBoolean(PREF_HAPTIC, true),
-            showLiveGraph = prefs.getBoolean(PREF_SHOW_GRAPH, true)
+            showLiveGraph = prefs.getBoolean(PREF_SHOW_GRAPH, true),
+            starfieldEnabled = prefs.getBoolean(PREF_STARFIELD, true)
         )
     )
     val appSettings: StateFlow<AppSettings> = _appSettings.asStateFlow()
@@ -167,12 +171,20 @@ class VpnViewModel(
     init {
         val savedUrl = prefs.getString(PREF_SUBSCRIPTION_URL, "") ?: ""
         if (savedUrl.isNotBlank()) {
+            val cachedList = VpnQuickStore.loadCachedServers(application)
+            if (cachedList.isNotEmpty()) {
+                _servers.value = cachedList
+            }
+            val cachedSelected = VpnQuickStore.loadSelectedServer(application)
+            _selectedServer.value = cachedSelected ?: cachedList.firstOrNull()
             refreshSubscription()
         }
     }
 
     fun selectServer(server: VpnServer) {
         _selectedServer.value = server
+        VpnQuickStore.saveSelectedServer(getApplication(), server)
+        StarfyTileService.requestSync(getApplication())
     }
 
     fun setCategory(category: ServerCategory) {
@@ -194,9 +206,11 @@ class VpnViewModel(
 
     fun removeSubscription() {
         prefs.edit().remove(PREF_SUBSCRIPTION_URL).apply()
+        VpnQuickStore.clear(getApplication())
         _subscriptionInfo.value = SubscriptionInfo(url = "")
         _servers.value = emptyList()
         _selectedServer.value = null
+        StarfyTileService.requestSync(getApplication())
     }
 
     fun refreshSubscription() {
@@ -215,7 +229,11 @@ class VpnViewModel(
                     val stillExists = currentSelected?.let { sel ->
                         updatedServers.find { it.id == sel.id || it.address == sel.address }
                     }
-                    _selectedServer.value = stillExists ?: updatedServers.first()
+                    val chosen = stillExists ?: updatedServers.first()
+                    _selectedServer.value = chosen
+                    VpnQuickStore.saveCachedServers(getApplication(), updatedServers)
+                    VpnQuickStore.saveSelectedServer(getApplication(), chosen)
+                    StarfyTileService.requestSync(getApplication())
                 }
             } catch (e: Exception) {
                 _subscriptionInfo.value = _subscriptionInfo.value.copy(
@@ -235,11 +253,11 @@ class VpnViewModel(
 
         when (connectionState.value) {
             ConnectionState.CONNECTED -> {
-                TwelveVpnService.stopVpn(context)
+                StarfyVpnService.stopVpn(context)
             }
             ConnectionState.DISCONNECTED -> {
                 if (server != null) {
-                    TwelveVpnService.startVpn(context, server)
+                    StarfyVpnService.startVpn(context, server)
                 }
             }
             else -> {}
@@ -334,6 +352,10 @@ class VpnViewModel(
         updateSettings { it.copy(showLiveGraph = enabled) }
     }
 
+    fun setStarfieldEnabled(enabled: Boolean) {
+        updateSettings { it.copy(starfieldEnabled = enabled) }
+    }
+
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val newSettings = transform(_appSettings.value)
         _appSettings.value = newSettings
@@ -352,6 +374,7 @@ class VpnViewModel(
             .putString(PREF_SPEED_UNIT, newSettings.speedUnit.name)
             .putBoolean(PREF_HAPTIC, newSettings.hapticFeedback)
             .putBoolean(PREF_SHOW_GRAPH, newSettings.showLiveGraph)
+            .putBoolean(PREF_STARFIELD, newSettings.starfieldEnabled)
             .apply()
     }
 }

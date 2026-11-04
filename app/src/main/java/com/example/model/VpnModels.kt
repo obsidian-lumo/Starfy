@@ -14,7 +14,7 @@ enum class ConnectionState {
 }
 
 enum class ServerCategory(val title: String) {
-    ALL("Все"),
+    ALL("✦ Все"),
     FAST("⚡ Быстрые"),
     GAMING("🎮 Для игр"),
     LTE("📶 LTE"),
@@ -88,5 +88,6 @@ data class AppSettings(
     val cornerStyle: CornerStyle = CornerStyle.ROUNDED,
     val speedUnit: SpeedUnit = SpeedUnit.BYTES,
     val hapticFeedback: Boolean = true,
-    val showLiveGraph: Boolean = true
+    val showLiveGraph: Boolean = true,
+    val starfieldEnabled: Boolean = true
 )

@@ -1,8 +1,12 @@
 package com.example.ui.theme
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -10,10 +14,85 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+
+private val ThemeColorTransitionSpec = tween<Color>(
+    durationMillis = 240,
+    easing = FastOutSlowInEasing
+)
+
+@Composable
+private fun animateCosmicColor(target: Color, label: String): Color {
+    val animated by animateColorAsState(
+        targetValue = target,
+        animationSpec = ThemeColorTransitionSpec,
+        label = label
+    )
+    return animated
+}
+
+@Composable
+private fun ColorScheme.animated(): ColorScheme {
+    val animPrimary = animateCosmicColor(primary, "primary")
+    val animOnPrimary = animateCosmicColor(onPrimary, "onPrimary")
+    val animPrimaryContainer = animateCosmicColor(primaryContainer, "primaryContainer")
+    val animOnPrimaryContainer = animateCosmicColor(onPrimaryContainer, "onPrimaryContainer")
+    val animSecondary = animateCosmicColor(secondary, "secondary")
+    val animOnSecondary = animateCosmicColor(onSecondary, "onSecondary")
+    val animSecondaryContainer = animateCosmicColor(secondaryContainer, "secondaryContainer")
+    val animOnSecondaryContainer = animateCosmicColor(onSecondaryContainer, "onSecondaryContainer")
+    val animBackground = animateCosmicColor(background, "background")
+    val animOnBackground = animateCosmicColor(onBackground, "onBackground")
+    val animSurface = animateCosmicColor(surface, "surface")
+    val animOnSurface = animateCosmicColor(onSurface, "onSurface")
+    val animSurfaceVariant = animateCosmicColor(surfaceVariant, "surfaceVariant")
+    val animOnSurfaceVariant = animateCosmicColor(onSurfaceVariant, "onSurfaceVariant")
+    val animOutline = animateCosmicColor(outline, "outline")
+    val animOutlineVariant = animateCosmicColor(outlineVariant, "outlineVariant")
+
+    return remember(
+        this,
+        animPrimary,
+        animOnPrimary,
+        animPrimaryContainer,
+        animOnPrimaryContainer,
+        animSecondary,
+        animOnSecondary,
+        animSecondaryContainer,
+        animOnSecondaryContainer,
+        animBackground,
+        animOnBackground,
+        animSurface,
+        animOnSurface,
+        animSurfaceVariant,
+        animOnSurfaceVariant,
+        animOutline,
+        animOutlineVariant
+    ) {
+        copy(
+            primary = animPrimary,
+            onPrimary = animOnPrimary,
+            primaryContainer = animPrimaryContainer,
+            onPrimaryContainer = animOnPrimaryContainer,
+            secondary = animSecondary,
+            onSecondary = animOnSecondary,
+            secondaryContainer = animSecondaryContainer,
+            onSecondaryContainer = animOnSecondaryContainer,
+            background = animBackground,
+            onBackground = animOnBackground,
+            surface = animSurface,
+            onSurface = animOnSurface,
+            surfaceVariant = animSurfaceVariant,
+            onSurfaceVariant = animOnSurfaceVariant,
+            outline = animOutline,
+            outlineVariant = animOutlineVariant
+        )
+    }
+}
 
 @Composable
 fun MyApplicationTheme(
@@ -34,7 +113,7 @@ fun MyApplicationTheme(
     val effectiveColor = themeColor.compatibleWith(isDark)
     val context = LocalContext.current
 
-    val colorScheme = remember(effectiveColor, isDark, dynamicColor, amoledMode) {
+    val targetColorScheme = remember(effectiveColor, isDark, dynamicColor, amoledMode) {
         when {
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 if (isDark) {
@@ -142,6 +221,8 @@ fun MyApplicationTheme(
         }
     }
 
+    val animatedColorScheme = targetColorScheme.animated()
+
     val shapes = remember(cornerStyle) {
         val base = cornerStyle.radiusDp
         Shapes(
@@ -154,7 +235,7 @@ fun MyApplicationTheme(
     }
 
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = animatedColorScheme,
         typography = Typography,
         shapes = shapes,
         content = content

@@ -33,7 +33,7 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.random.Random
 
-class TwelveVpnService : VpnService() {
+class StarfyVpnService : VpnService() {
 
     private var vpnInterface: ParcelFileDescriptor? = null
     private var serviceJob = Job()
@@ -42,8 +42,8 @@ class TwelveVpnService : VpnService() {
     private var coreController: libv2ray.CoreController? = null
 
     companion object {
-        const val ACTION_CONNECT = "com.example.twelvevpn.CONNECT"
-        const val ACTION_DISCONNECT = "com.example.twelvevpn.DISCONNECT"
+        const val ACTION_CONNECT = "com.example.starfy.CONNECT"
+        const val ACTION_DISCONNECT = "com.example.starfy.DISCONNECT"
         const val EXTRA_SERVER_ID = "extra_server_id"
         const val EXTRA_SERVER_NAME = "extra_server_name"
         const val EXTRA_SERVER_ADDR = "extra_server_addr"
@@ -53,7 +53,7 @@ class TwelveVpnService : VpnService() {
         var pendingServerConfig: String? = null
 
         private const val NOTIFICATION_ID = 1001
-        private const val CHANNEL_ID = "twelve_vpn_channel"
+        private const val CHANNEL_ID = "starfy_vpn_channel"
 
         private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
         val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -66,7 +66,7 @@ class TwelveVpnService : VpnService() {
 
         fun startVpn(context: Context, server: VpnServer) {
             pendingServerConfig = server.rawConfig
-            val intent = Intent(context, TwelveVpnService::class.java).apply {
+            val intent = Intent(context, StarfyVpnService::class.java).apply {
                 action = ACTION_CONNECT
                 putExtra(EXTRA_SERVER_ID, server.id)
                 putExtra(EXTRA_SERVER_NAME, server.name)
@@ -82,7 +82,7 @@ class TwelveVpnService : VpnService() {
         }
 
         fun stopVpn(context: Context) {
-            val intent = Intent(context, TwelveVpnService::class.java).apply {
+            val intent = Intent(context, StarfyVpnService::class.java).apply {
                 action = ACTION_DISCONNECT
             }
             context.startService(intent)
@@ -95,14 +95,14 @@ class TwelveVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val initialNotification = buildNotification("Инициализация VPN...")
+        val initialNotification = buildNotification("Инициализация Starfy...")
         startForegroundWithType(initialNotification)
 
         when (intent?.action) {
             ACTION_CONNECT -> {
-                val serverName = intent.getStringExtra(EXTRA_SERVER_NAME) ?: "Сервер Twelve VPN"
+                val serverName = intent.getStringExtra(EXTRA_SERVER_NAME) ?: "Сервер Starfy"
                 val serverAddr = intent.getStringExtra(EXTRA_SERVER_ADDR) ?: "185.242.19.9"
-                val serverFlag = intent.getStringExtra(EXTRA_SERVER_FLAG) ?: "⚡"
+                val serverFlag = intent.getStringExtra(EXTRA_SERVER_FLAG) ?: "✦"
                 val serverProto = intent.getStringExtra(EXTRA_SERVER_PROTO) ?: "VLESS"
                 val serverId = intent.getStringExtra(EXTRA_SERVER_ID) ?: "srv_default"
 
@@ -173,7 +173,7 @@ class TwelveVpnService : VpnService() {
             }
             libv2ray.Libv2ray.initCoreEnv(filesDir.absolutePath, "")
         } catch (e: Exception) {
-            Log.e("TwelveVpnService", "Asset copy error: ${e.message}")
+            Log.e("StarfyVpnService", "Asset copy error: ${e.message}")
             libv2ray.Libv2ray.initCoreEnv(applicationContext.filesDir.absolutePath, "")
         }
     }
@@ -252,7 +252,7 @@ class TwelveVpnService : VpnService() {
         }
         newRules.put(dnsRule)
 
-        val prefs = getSharedPreferences("twelve_vpn_prefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("starfy_prefs", Context.MODE_PRIVATE)
         val bypassRu = prefs.getBoolean("pref_bypass_ru", true)
 
         for (i in 0 until existingRules.length()) {
@@ -352,12 +352,13 @@ class TwelveVpnService : VpnService() {
         serviceScope.launch {
             _connectionState.value = ConnectionState.CONNECTING
             _currentConnectedServer.value = server
+            StarfyTileService.requestSync(applicationContext)
 
             try {
                 initCoreAssets()
 
                 val builder = Builder()
-                    .setSession("TwelveVPN")
+                    .setSession("Starfy")
                     .setMtu(1400)
                     .addAddress("26.26.26.1", 24)
                     .addRoute("0.0.0.0", 0)
@@ -368,14 +369,14 @@ class TwelveVpnService : VpnService() {
                     try {
                         builder.setMetered(false)
                     } catch (e: Exception) {
-                        Log.w("TwelveVpnService", "Could not set metered status: ${e.message}")
+                        Log.w("StarfyVpnService", "Could not set metered status: ${e.message}")
                     }
                 }
 
                 try {
                     builder.addDisallowedApplication(packageName)
                 } catch (e: Exception) {
-                    Log.w("TwelveVpnService", "Could not add disallowed application: ${e.message}")
+                    Log.w("StarfyVpnService", "Could not add disallowed application: ${e.message}")
                 }
 
                 vpnInterface = builder.establish()
@@ -384,7 +385,7 @@ class TwelveVpnService : VpnService() {
                     try {
                         setUnderlyingNetworks(null)
                     } catch (e: Exception) {
-                        Log.w("TwelveVpnService", "Could not set underlying networks: ${e.message}")
+                        Log.w("StarfyVpnService", "Could not set underlying networks: ${e.message}")
                     }
                 }
 
@@ -400,7 +401,7 @@ class TwelveVpnService : VpnService() {
 
                     val callback = object : libv2ray.CoreCallbackHandler {
                         override fun onEmitStatus(p0: Long, p1: String?): Long {
-                            Log.d("TwelveVpnService", "Xray status $p0: $p1")
+                            Log.d("StarfyVpnService", "Xray status $p0: $p1")
                             return 0L
                         }
                         override fun shutdown(): Long = 0L
@@ -411,16 +412,17 @@ class TwelveVpnService : VpnService() {
                     coreController?.startLoop(finalConfig, fd)
 
                     _connectionState.value = ConnectionState.CONNECTED
+                    StarfyTileService.requestSync(applicationContext)
                     startStatsMonitoring(server)
 
-                    val connectedNotification = buildNotification("Подключено: ${server.flag} ${server.name} (${server.protocol})")
+                    val connectedNotification = buildNotification("✦ Подключено: ${server.flag} ${server.name} (${server.protocol})")
                     startForegroundWithType(connectedNotification)
                 } else {
-                    Log.e("TwelveVpnService", "Failed to establish VPN interface")
+                    Log.e("StarfyVpnService", "Failed to establish VPN interface")
                     disconnectTunnel()
                 }
             } catch (e: Exception) {
-                Log.e("TwelveVpnService", "Error starting VPN: ${e.message}", e)
+                Log.e("StarfyVpnService", "Error starting VPN: ${e.message}", e)
                 disconnectTunnel()
             }
         }
@@ -484,12 +486,13 @@ class TwelveVpnService : VpnService() {
     private fun disconnectTunnel() {
         serviceScope.launch {
             _connectionState.value = ConnectionState.DISCONNECTING
+            StarfyTileService.requestSync(applicationContext)
             statsJob?.cancel()
 
             try {
                 coreController?.stopLoop()
             } catch (e: Exception) {
-                Log.e("TwelveVpnService", "Error stopping Xray core: ${e.message}")
+                Log.e("StarfyVpnService", "Error stopping Xray core: ${e.message}")
             }
             coreController = null
 
@@ -497,11 +500,13 @@ class TwelveVpnService : VpnService() {
                 vpnInterface?.close()
                 vpnInterface = null
             } catch (e: Exception) {
-                Log.e("TwelveVpnService", "Error closing vpn interface: ${e.message}")
+                Log.e("StarfyVpnService", "Error closing vpn interface: ${e.message}")
             }
 
             _connectionState.value = ConnectionState.DISCONNECTED
+            _currentConnectedServer.value = null
             _trafficStats.value = VpnTrafficStats()
+            StarfyTileService.requestSync(applicationContext)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -533,7 +538,7 @@ class TwelveVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val disconnectIntent = Intent(this, TwelveVpnService::class.java).apply {
+        val disconnectIntent = Intent(this, StarfyVpnService::class.java).apply {
             action = ACTION_DISCONNECT
         }
         val pendingDisconnect = PendingIntent.getService(
@@ -544,9 +549,9 @@ class TwelveVpnService : VpnService() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Twelve VPN")
+            .setContentTitle("Starfy ✦")
             .setContentText(statusText)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_starfy)
             .setContentIntent(pendingOpen)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Отключить", pendingDisconnect)

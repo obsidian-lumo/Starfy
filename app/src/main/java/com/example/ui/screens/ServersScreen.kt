@@ -1,6 +1,21 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +29,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +49,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,22 +56,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.model.ServerCategory
 import com.example.model.VpnServer
 import com.example.ui.VpnViewModel
+import com.example.ui.components.StarfyLogoBadge
 import com.example.ui.theme.StatusConnected
 import com.example.ui.theme.StatusConnecting
+import com.example.ui.util.cosmicBounceClick
+import com.example.ui.util.cosmicCardColor
+import com.example.ui.util.cosmicElevatedSurfaceColor
+import com.example.ui.util.cosmicSelectedCardColor
+import com.example.ui.util.rememberSmoothFlingBehavior
+import com.example.ui.util.rememberSmoothLazyListState
+
+private val BadgeCornerShape = RoundedCornerShape(4.dp)
+private val PingBadgeShape = RoundedCornerShape(10.dp)
 
 @Composable
 fun ServersScreen(
     viewModel: VpnViewModel,
+    listState: LazyListState = rememberSmoothLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val servers by viewModel.filteredServers.collectAsStateWithLifecycle()
@@ -68,6 +97,11 @@ fun ServersScreen(
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val isTestingAllPings by viewModel.isTestingAllPings.collectAsStateWithLifecycle()
+
+    val selectedServerId = selectedServer?.id
+    val flingBehavior = rememberSmoothFlingBehavior()
+    val cardBg = cosmicCardColor()
+    val selectedCardBg = cosmicSelectedCardColor()
 
     val onSelectServer: (VpnServer) -> Unit = remember(viewModel) {
         { server -> viewModel.selectServer(server) }
@@ -82,6 +116,7 @@ fun ServersScreen(
             .testTag("servers_screen")
     ) {
         if (allServers.isEmpty()) {
+            val emptyCardColor = cosmicCardColor(0.64f)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -90,46 +125,68 @@ fun ServersScreen(
             ) {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    colors = CardDefaults.cardColors(containerColor = emptyCardColor),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(28.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            modifier = Modifier.size(64.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(116.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Dns,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
+                            Image(
+                                painter = painterResource(id = R.drawable.img_starfy_cosmos_banner),
+                                contentDescription = "Космос Starfy",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithCache {
+                                        val gradient = Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, emptyCardColor)
+                                        )
+                                        onDrawBehind {
+                                            drawRect(brush = gradient)
+                                        }
+                                    }
+                            )
+                            StarfyLogoBadge(
+                                size = 52.dp,
+                                containerColor = cosmicElevatedSurfaceColor(),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 6.dp)
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Text(
-                            text = "Серверы не найдены",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Введите ссылку на вашу подписку во вкладке «Главная» или «Подписка» для автоматической загрузки списка серверов.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 18.sp
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
+                        ) {
+                            Text(
+                                text = "Созвездие серверов пусто ✦",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Добавьте ссылку на вашу подписку во вкладке «Главная» или «Подписка», чтобы открыть доступные локации Starfy.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 18.sp
+                            )
+                        }
                     }
                 }
             }
@@ -150,7 +207,11 @@ fun ServersScreen(
                     )
                 },
                 trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
+                    AnimatedVisibility(
+                        visible = searchQuery.isNotEmpty(),
+                        enter = scaleIn(tween(150)) + fadeIn(tween(150)),
+                        exit = scaleOut(tween(120)) + fadeOut(tween(120))
+                    ) {
                         IconButton(onClick = { viewModel.setSearchQuery("") }) {
                             Icon(
                                 imageVector = Icons.Default.Clear,
@@ -164,12 +225,13 @@ fun ServersScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    focusedContainerColor = cardBg,
+                    unfocusedContainerColor = cardBg
                 )
             )
 
             LazyRow(
+                flingBehavior = flingBehavior,
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -179,18 +241,11 @@ fun ServersScreen(
                     key = { it.name },
                     contentType = { "category_chip" }
                 ) { category ->
-                    val isSelected = selectedCategory == category
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { viewModel.setCategory(category) },
-                        label = { Text(category.title) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        shape = MaterialTheme.shapes.small
+                    ServerCategoryChip(
+                        category = category,
+                        isSelected = selectedCategory == category,
+                        unselectedBg = cardBg,
+                        onClick = { viewModel.setCategory(category) }
                     )
                 }
             }
@@ -214,28 +269,38 @@ fun ServersScreen(
                     shape = MaterialTheme.shapes.small,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    if (isTestingAllPings) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Тестируем...", fontSize = 12.sp)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.NetworkCheck,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Тест пинга", fontSize = 12.sp)
+                    AnimatedContent(
+                        targetState = isTestingAllPings,
+                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                        label = "ping_all_button_state"
+                    ) { testing ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (testing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Тестируем...", fontSize = 12.sp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.NetworkCheck,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Тест пинга", fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
             }
 
             LazyColumn(
+                state = listState,
+                flingBehavior = flingBehavior,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -245,12 +310,21 @@ fun ServersScreen(
                     key = { it.id },
                     contentType = { "server_row" }
                 ) { server ->
-                    val isCurrent = selectedServer?.id == server.id
                     ServerListItem(
                         server = server,
-                        isSelected = isCurrent,
+                        isSelected = selectedServerId == server.id,
+                        cardBg = cardBg,
+                        selectedCardBg = selectedCardBg,
                         onSelect = onSelectServer,
-                        onTestPing = onTestPingServer
+                        onTestPing = onTestPingServer,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            placementSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            fadeOutSpec = tween(durationMillis = 140)
+                        )
                     )
                 }
                 item(key = "bottom_spacer", contentType = "spacer") {
@@ -262,114 +336,169 @@ fun ServersScreen(
 }
 
 @Composable
+private fun ServerCategoryChip(
+    category: ServerCategory,
+    isSelected: Boolean,
+    unselectedBg: Color,
+    onClick: () -> Unit
+) {
+    val chipBg by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else unselectedBg,
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
+        label = "cat_chip_bg"
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
+        label = "cat_chip_fg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
+        label = "cat_chip_border"
+    )
+    val shape = MaterialTheme.shapes.small
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(34.dp)
+            .cosmicBounceClick(
+                pressedScale = 0.94f,
+                shape = shape,
+                onClick = onClick
+            )
+            .background(chipBg, shape)
+            .border(width = 1.dp, color = borderColor, shape = shape)
+            .padding(horizontal = 14.dp)
+    ) {
+        Text(
+            text = category.title,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = chipText
+        )
+    }
+}
+
+@Composable
 private fun ServerListItem(
     server: VpnServer,
     isSelected: Boolean,
+    cardBg: Color,
+    selectedCardBg: Color,
     onSelect: (VpnServer) -> Unit,
-    onTestPing: (VpnServer) -> Unit
+    onTestPing: (VpnServer) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val selectedBorder = if (isSelected) {
-        androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    } else null
+    val rowShape = MaterialTheme.shapes.medium
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) selectedCardBg else cardBg,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "server_row_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "server_row_border"
+    )
+    val onRowClick = remember(server, onSelect) { { onSelect(server) } }
+    val onPingClick = remember(server, onTestPing) { { onTestPing(server) } }
 
-    Card(
-        onClick = { onSelect(server) },
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected)
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-            else
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ),
-        border = selectedBorder,
-        modifier = Modifier
+    Row(
+        modifier = modifier
             .fillMaxWidth()
-            .testTag("server_item_${server.id}")
+            .cosmicBounceClick(
+                pressedScale = 0.985f,
+                shape = rowShape,
+                onClick = onRowClick
+            )
+            .background(bgColor, rowShape)
+            .border(1.5.dp, borderColor, rowShape)
+            .padding(14.dp)
+            .testTag("server_item_${server.id}"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(text = server.flag, fontSize = 22.sp)
-                }
-            }
+            Text(text = server.flag, fontSize = 22.sp)
+        }
 
-            Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = server.name,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = server.name,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = server.protocol,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .clip(BadgeCornerShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) {
-                        Text(
-                            text = server.protocol,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
 
-                    if (server.trafficMultiplier != "x1") {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(end = 6.dp)
-                        ) {
-                            Text(
-                                text = server.trafficMultiplier,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
+                if (server.trafficMultiplier != "x1") {
                     Text(
-                        text = server.network.uppercase(),
+                        text = server.trafficMultiplier,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(BadgeCornerShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-            }
 
-            Surface(
-                onClick = { onTestPing(server) },
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(horizontal = 8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    if (server.isTestingPing) {
+                Text(
+                    text = server.network.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(horizontal = 8.dp)
+                .clip(PingBadgeShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(onClick = onPingClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            AnimatedContent(
+                targetState = Pair(server.isTestingPing, server.pingMs),
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
+                label = "ping_badge_content"
+            ) { (testing, pingMs) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (testing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
                             strokeWidth = 1.5.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
-                    } else if (server.pingMs != null) {
+                    } else if (pingMs != null) {
                         val pingColor = when {
-                            server.pingMs < 50 -> StatusConnected
-                            server.pingMs < 90 -> StatusConnecting
+                            pingMs < 50 -> StatusConnected
+                            pingMs < 90 -> StatusConnecting
                             else -> MaterialTheme.colorScheme.error
                         }
                         Box(
@@ -380,7 +509,7 @@ private fun ServerListItem(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${server.pingMs} ms",
+                            text = "$pingMs ms",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = pingColor
                         )
@@ -393,15 +522,15 @@ private fun ServerListItem(
                     }
                 }
             }
-
-            RadioButton(
-                selected = isSelected,
-                onClick = { onSelect(server) },
-                colors = RadioButtonDefaults.colors(
-                    selectedColor = MaterialTheme.colorScheme.primary,
-                    unselectedColor = MaterialTheme.colorScheme.outline
-                )
-            )
         }
+
+        RadioButton(
+            selected = isSelected,
+            onClick = onRowClick,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = MaterialTheme.colorScheme.outline
+            )
+        )
     }
 }

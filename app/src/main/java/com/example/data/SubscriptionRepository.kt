@@ -156,7 +156,7 @@ class SubscriptionRepository(private val context: Context? = null) {
                 }
 
                 val headers = response.headers
-                var title = "Twelve VPN ⚡"
+                var title = "Starfy ✦"
                 headers["profile-title"]?.let { rawTitle ->
                     title = decodeHeaderBase64(rawTitle)
                 }

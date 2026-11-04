@@ -21,7 +21,7 @@ class ExampleRobolectricTest {
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("Twelve VPN", appName)
+        assertEquals("Starfy", appName)
     }
 
     @Test
@@ -68,5 +68,28 @@ class ExampleRobolectricTest {
 
         val formattedSpeedBits = FormatUtils.formatSpeed(5_200_000L, com.example.ui.theme.SpeedUnit.BITS)
         assertTrue(formattedSpeedBits.contains("Мбит/с"))
+    }
+
+    @Test
+    fun `vpn quick store persists server for control panel tile and resources load`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("starfy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("pref_subscription_url", "https://example.com/sub").commit()
+
+        val sampleServer = SubscriptionRepository(context).defaultServers.first()
+        com.example.data.VpnQuickStore.saveSelectedServer(context, sampleServer)
+
+        val resolved = com.example.data.VpnQuickStore.resolveQuickConnectServer(context)
+        assertEquals(sampleServer.id, resolved?.id)
+        assertEquals(sampleServer.address, resolved?.address)
+
+        // Verify Quick Settings Tile & Launcher icons resolve properly
+        val qsDrawable = context.getDrawable(R.drawable.ic_qs_starfy)
+        val launcherDrawable = context.getDrawable(R.mipmap.ic_launcher)
+        assertTrue(qsDrawable != null)
+        assertTrue(launcherDrawable != null)
+
+        com.example.data.VpnQuickStore.clear(context)
+        prefs.edit().clear().commit()
     }
 }
