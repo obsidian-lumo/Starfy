@@ -9,7 +9,7 @@
         android:shortcutDisabledMessage="@string/shortcut_toggle_disabled">
         <intent
             android:action="com.example.starfy.ACTION_QUICK_TOGGLE_SHORTCUT"
-            android:targetPackage="com.aistudio.twelvevpn.kqmwtx"
+            android:targetPackage="com.aistudio.starfy.kqmwtx"
             android:targetClass="com.example.VpnQuickToggleActivity" />
     </shortcut>
 </shortcuts>
