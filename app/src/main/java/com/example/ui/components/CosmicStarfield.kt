@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -43,28 +45,18 @@ private data class CosmicStarSpec(
     val yFraction: Float,
     val sizeDp: Float,
     val baseAlpha: Float,
-    val twinkleOffset: Float,
-    val twinkleSpeed: Float,
+    val twinkleGroup: Int,
     val isFourPointSparkle: Boolean,
     val usePrimaryTint: Boolean
 )
 
-@Immutable
-private data class ResolvedSparkle(
-    val center: Offset,
-    val baseRadiusPx: Float,
-    val baseAlpha: Float,
-    val twinkleOffset: Float,
-    val twinkleSpeed: Float,
-    val color: Color
-)
-
 /**
- * High-performance outer-space starfield split into two zero-recomposition layers:
- * 1. Static cached backdrop (nebula gradients, constellation lines, distant stars) with zero
- *    offscreen FBO overhead.
- * 2. Twinkling 4-point sparkle layer that reads animation State strictly inside `onDrawBehind`
- *    (0 recompositions/sec, 0 layout passes/sec, 0 allocations/sec), keeping scrolling 100% smooth.
+ * Ultra-smooth, hardware-composited outer-space starfield:
+ * 1. Static backdrop (nebula radial glow, constellations, distant stars) is isolated in its own
+ *    hardware `graphicsLayer` and drawn once.
+ * 2. Two twinkling 4-point sparkle layers pre-build all star geometry once inside `drawWithCache`
+ *    and animate strictly via GPU `graphicsLayer { alpha = ... }` (zero per-frame Path tessellation,
+ *    zero Canvas invalidations, locked 120Hz scrolling performance).
  */
 @Composable
 fun CosmicStarfieldBackground(
@@ -78,19 +70,18 @@ fun CosmicStarfieldBackground(
     val primaryColor = MaterialTheme.colorScheme.primary
     val allStars = remember {
         val rng = Random(4217L)
-        List(50) { index ->
+        List(48) { index ->
             val isSparkle = index % 5 == 0
             CosmicStarSpec(
                 xFraction = rng.nextFloat(),
                 yFraction = rng.nextFloat(),
                 sizeDp = when {
-                    isSparkle -> 3.6f + rng.nextFloat() * 3.2f
-                    index % 3 == 0 -> 1.7f + rng.nextFloat() * 1.3f
+                    isSparkle -> 3.8f + rng.nextFloat() * 3.0f
+                    index % 3 == 0 -> 1.7f + rng.nextFloat() * 1.2f
                     else -> 1.0f + rng.nextFloat() * 1.0f
                 },
-                baseAlpha = if (isSparkle) 0.56f + rng.nextFloat() * 0.36f else 0.24f + rng.nextFloat() * 0.42f,
-                twinkleOffset = rng.nextFloat() * 2f * PI.toFloat(),
-                twinkleSpeed = if (index % 2 == 0) 1f else 2f,
+                baseAlpha = if (isSparkle) 0.62f + rng.nextFloat() * 0.34f else 0.24f + rng.nextFloat() * 0.42f,
+                twinkleGroup = index % 2,
                 isFourPointSparkle = isSparkle,
                 usePrimaryTint = index % 3 == 0
             )
@@ -98,7 +89,8 @@ fun CosmicStarfieldBackground(
     }
 
     val staticStars = remember(allStars) { allStars.filter { !it.isFourPointSparkle } }
-    val sparkleStars = remember(allStars) { allStars.filter { it.isFourPointSparkle } }
+    val sparkleGroupA = remember(allStars) { allStars.filter { it.isFourPointSparkle && it.twinkleGroup == 0 } }
+    val sparkleGroupB = remember(allStars) { allStars.filter { it.isFourPointSparkle && it.twinkleGroup == 1 } }
 
     val constellationPairs = remember {
         listOf(
@@ -110,28 +102,37 @@ fun CosmicStarfieldBackground(
         )
     }
 
-    val pureStarWhite = if (isDark) Color(0xFFF0F6FF) else primaryColor.copy(alpha = 0.75f)
+    val pureStarWhite = if (isDark) Color(0xFFF0F6FF) else primaryColor.copy(alpha = 0.78f)
     val secondaryNebula = if (isDark) Color(0xFF6366F1) else primaryColor
-    val lightScale = if (isDark) 1f else 0.55f
+    val lightScale = if (isDark) 1f else 0.58f
 
     val infiniteTransition = rememberInfiniteTransition(label = "cosmic_twinkle")
-    // State<Float> is intentionally NOT dereferenced in Composition so CosmicStarfieldBackground
-    // never recomposes and drawWithCache never rebuilds on animation ticks.
-    val phaseState = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
+    // Animated Float states are read exclusively inside graphicsLayer { alpha } on cached GPU textures.
+    val twinkleAlphaA = infiniteTransition.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "twinkle_phase"
+        label = "twinkle_alpha_a"
+    )
+    val twinkleAlphaB = infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 0.38f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "twinkle_alpha_b"
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Layer 1: Static cached backdrop (nebula + constellations + distant stars)
+        // Layer 1: Static GPU-cached backdrop (nebula + constellations + distant stars)
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer()
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
@@ -219,51 +220,70 @@ fun CosmicStarfieldBackground(
                 }
         )
 
-        // Layer 2: Draw-phase-only twinkling 4-point sparkles (0 recompositions, 0 allocations)
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-                    val reusablePath = Path()
-                    val resolvedSparkles = sparkleStars.map { star ->
-                        ResolvedSparkle(
-                            center = Offset(star.xFraction * w, star.yFraction * h),
-                            baseRadiusPx = star.sizeDp.dp.toPx(),
-                            baseAlpha = star.baseAlpha * lightScale,
-                            twinkleOffset = star.twinkleOffset,
-                            twinkleSpeed = star.twinkleSpeed,
-                            color = if (star.usePrimaryTint) primaryColor else pureStarWhite
-                        )
-                    }
-
-                    onDrawBehind {
-                        if (w <= 0f || h <= 0f) return@onDrawBehind
-                        val phase = phaseState.value
-                        for (i in resolvedSparkles.indices) {
-                            val sp = resolvedSparkles[i]
-                            val wave = 0.64f + 0.36f * sin(phase * sp.twinkleSpeed + sp.twinkleOffset)
-                            val alpha = (sp.baseAlpha * wave).coerceIn(0.06f, 0.95f)
-                            val outerRadius = sp.baseRadiusPx * (0.86f + 0.18f * wave)
-
-                            drawCircle(
-                                color = sp.color.copy(alpha = alpha * 0.20f),
-                                radius = outerRadius * 1.65f,
-                                center = sp.center
-                            )
-                            drawFourPointStar(
-                                path = reusablePath,
-                                center = sp.center,
-                                outerRadius = outerRadius,
-                                innerRadius = outerRadius * 0.24f,
-                                color = sp.color.copy(alpha = alpha)
-                            )
-                        }
-                    }
-                }
+        // Layer 2 & 3: Pre-baked GPU-cached 4-point star groups animated purely via RenderNode alpha
+        CachedSparkleLayer(
+            stars = sparkleGroupA,
+            primaryColor = primaryColor,
+            pureWhite = pureStarWhite,
+            lightScale = lightScale,
+            alphaProvider = { twinkleAlphaA.value }
+        )
+        CachedSparkleLayer(
+            stars = sparkleGroupB,
+            primaryColor = primaryColor,
+            pureWhite = pureStarWhite,
+            lightScale = lightScale,
+            alphaProvider = { twinkleAlphaB.value }
         )
     }
+}
+
+@Composable
+private fun CachedSparkleLayer(
+    stars: List<CosmicStarSpec>,
+    primaryColor: Color,
+    pureWhite: Color,
+    lightScale: Float,
+    alphaProvider: () -> Float
+) {
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = alphaProvider()
+            }
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val prepared = stars.map { star ->
+                    val center = Offset(star.xFraction * w, star.yFraction * h)
+                    val outerRadius = star.sizeDp.dp.toPx()
+                    val color = (if (star.usePrimaryTint) primaryColor else pureWhite)
+                        .copy(alpha = (star.baseAlpha * lightScale).coerceIn(0.08f, 0.95f))
+                    val path = Path().apply {
+                        populateFourPointStar(
+                            center = center,
+                            outerRadius = outerRadius,
+                            innerRadius = outerRadius * 0.24f
+                        )
+                    }
+                    Triple(path, center to outerRadius, color)
+                }
+
+                onDrawBehind {
+                    if (w <= 0f || h <= 0f) return@onDrawBehind
+                    for (i in prepared.indices) {
+                        val (path, geom, color) = prepared[i]
+                        drawCircle(
+                            color = color.copy(alpha = color.alpha * 0.20f),
+                            radius = geom.second * 1.65f,
+                            center = geom.first
+                        )
+                        drawPath(path = path, color = color)
+                    }
+                }
+            }
+    )
 }
 
 /**
@@ -320,7 +340,7 @@ fun StarfyLogoBadge(
 
 /**
  * Celestial orbital rings and glowing 4-point stars surrounding the main connection core.
- * Reads rotation and active intensity strictly inside `onDrawBehind` for zero-recomposition motion.
+ * Pre-builds unit star Paths inside `drawWithCache` and translates them at draw time (zero allocations).
  */
 @Composable
 fun OrbitalStarRingCanvas(
@@ -348,70 +368,75 @@ fun OrbitalStarRingCanvas(
     )
 
     Spacer(
-        modifier = modifier.drawWithCache {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val outerOrbitRadius = size.minDimension * 0.46f
-            val innerOrbitRadius = size.minDimension * 0.38f
-            val outerStroke = Stroke(
-                width = 1.1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f), 0f)
-            )
-            val innerStroke = Stroke(width = 1.dp.toPx())
-
-            val starPath = Path()
-            val starAnglesRad = floatArrayOf(
-                0f,
-                120f * (PI.toFloat() / 180f),
-                240f * (PI.toFloat() / 180f)
-            )
-            val primaryStarR = 6.5.dp.toPx()
-            val secondaryStarR = 4.8.dp.toPx()
-
-            onDrawBehind {
-                val activeT = activeIntensityState.value
-                val rotationDeg = rotationState.value
-                val outerRingColor = color.copy(alpha = 0.18f + 0.18f * activeT)
-                val innerRingColor = color.copy(alpha = 0.12f + 0.14f * activeT)
-                val glowColor = color.copy(alpha = 0.16f + 0.18f * activeT)
-                val coreStarColor = if (activeT > 0.5f) Color.White else color.copy(alpha = 0.85f)
-
-                drawCircle(
-                    color = outerRingColor,
-                    radius = outerOrbitRadius,
-                    center = center,
-                    style = outerStroke
+        modifier = modifier
+            .graphicsLayer()
+            .drawWithCache {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val outerOrbitRadius = size.minDimension * 0.46f
+                val innerOrbitRadius = size.minDimension * 0.38f
+                val outerStroke = Stroke(
+                    width = 1.1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f), 0f)
                 )
-                drawCircle(
-                    color = innerRingColor,
-                    radius = innerOrbitRadius,
-                    center = center,
-                    style = innerStroke
-                )
-                rotate(degrees = rotationDeg, pivot = center) {
-                    for (idx in starAnglesRad.indices) {
-                        val rad = starAnglesRad[idx]
-                        val orbitR = if (idx == 0) outerOrbitRadius else innerOrbitRadius
-                        val sx = center.x + cos(rad) * orbitR
-                        val sy = center.y + sin(rad) * orbitR
-                        val starR = (if (idx == 0) primaryStarR else secondaryStarR) * (0.94f + 0.12f * activeT)
-                        val starCenter = Offset(sx, sy)
+                val innerStroke = Stroke(width = 1.dp.toPx())
 
-                        drawCircle(
-                            color = glowColor,
-                            radius = starR * 1.75f,
-                            center = starCenter
-                        )
-                        drawFourPointStar(
-                            path = starPath,
-                            center = starCenter,
-                            outerRadius = starR,
-                            innerRadius = starR * 0.25f,
-                            color = coreStarColor
-                        )
+                val primaryStarR = 6.5.dp.toPx()
+                val secondaryStarR = 4.8.dp.toPx()
+                val primaryStarPath = Path().apply {
+                    populateFourPointStar(Offset.Zero, primaryStarR, primaryStarR * 0.25f)
+                }
+                val secondaryStarPath = Path().apply {
+                    populateFourPointStar(Offset.Zero, secondaryStarR, secondaryStarR * 0.25f)
+                }
+                val starAnglesRad = floatArrayOf(
+                    0f,
+                    120f * (PI.toFloat() / 180f),
+                    240f * (PI.toFloat() / 180f)
+                )
+                val precomputedOffsets = Array(starAnglesRad.size) { idx ->
+                    val rad = starAnglesRad[idx]
+                    val orbitR = if (idx == 0) outerOrbitRadius else innerOrbitRadius
+                    Offset(center.x + cos(rad) * orbitR, center.y + sin(rad) * orbitR)
+                }
+
+                onDrawBehind {
+                    val activeT = activeIntensityState.value
+                    val rotationDeg = rotationState.value
+                    val outerRingColor = color.copy(alpha = 0.18f + 0.18f * activeT)
+                    val innerRingColor = color.copy(alpha = 0.12f + 0.14f * activeT)
+                    val glowColor = color.copy(alpha = 0.16f + 0.18f * activeT)
+                    val coreStarColor = if (activeT > 0.5f) Color.White else color.copy(alpha = 0.85f)
+
+                    drawCircle(
+                        color = outerRingColor,
+                        radius = outerOrbitRadius,
+                        center = center,
+                        style = outerStroke
+                    )
+                    drawCircle(
+                        color = innerRingColor,
+                        radius = innerOrbitRadius,
+                        center = center,
+                        style = innerStroke
+                    )
+                    rotate(degrees = rotationDeg, pivot = center) {
+                        for (idx in precomputedOffsets.indices) {
+                            val starCenter = precomputedOffsets[idx]
+                            val starR = if (idx == 0) primaryStarR else secondaryStarR
+                            val path = if (idx == 0) primaryStarPath else secondaryStarPath
+
+                            drawCircle(
+                                color = glowColor,
+                                radius = starR * 1.75f,
+                                center = starCenter
+                            )
+                            translate(left = starCenter.x, top = starCenter.y) {
+                                drawPath(path = path, color = coreStarColor)
+                            }
+                        }
                     }
                 }
             }
-        }
     )
 }
 

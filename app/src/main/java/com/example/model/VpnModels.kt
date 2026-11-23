@@ -22,6 +22,38 @@ enum class ServerCategory(val title: String) {
     USA("🇺🇸 США")
 }
 
+enum class DpiBypassMode(
+    val title: String,
+    val subtitle: String
+) {
+    OFF(
+        "Выкл",
+        "Прямой TLS-handshake без фрагментации пакетов"
+    ),
+    BALANCED(
+        "Сбалансированный (Рекомендуется)",
+        "Безопасная tlshello-фрагментация для TLS/WS/XHTTP без вмешательства в Reality и Telegram"
+    ),
+    LTE_AGGRESSIVE(
+        "LTE / ТСПУ (Усиленный)",
+        "Усиленная tlshello-нарезка для TLS и CDN-транспортов против ТСПУ мобильных операторов"
+    ),
+    ULTRA(
+        "Ультра (Фрагментация + UDP Noise)",
+        "Фрагментация на всех TCP-каналах (включая Reality) + шумовые UDP-пакеты"
+    )
+}
+
+enum class LteMtuMode(
+    val title: String,
+    val mtu: Int?
+) {
+    AUTO("Авто (1280 LTE / 1360 Wi-Fi)", null),
+    LTE_SAFE("1280 • LTE / 5G (Макс. совместимость)", 1280),
+    STANDARD("1360 • Сбалансированный", 1360),
+    HIGH("1420 • Высокая пропускная", 1420)
+}
+
 @Immutable
 data class VpnServer(
     val id: String,
@@ -76,9 +108,16 @@ data class VpnTrafficStats(
 @Immutable
 data class AppSettings(
     val bypassRussianDomains: Boolean = true,
+    val bypassRussianIps: Boolean = true,
+    val bypassRussianApps: Boolean = true,
+    val dpiBypassMode: DpiBypassMode = DpiBypassMode.BALANCED,
+    val lteMtuMode: LteMtuMode = LteMtuMode.AUTO,
+    val blockQuic: Boolean = true,
+    val blockAds: Boolean = false,
+    val ipv6Enabled: Boolean = false,
     val killSwitch: Boolean = false,
     val autoConnect: Boolean = false,
-    val dnsProvider: String = "Cloudflare (1.1.1.1)",
+    val dnsProvider: String = "Cloudflare DoH (1.1.1.1)",
     val protocolMode: String = "Авто (Рекомендуется)",
     val notificationsEnabled: Boolean = true,
     val themeColor: AppThemeColor = AppThemeColor.CYAN,

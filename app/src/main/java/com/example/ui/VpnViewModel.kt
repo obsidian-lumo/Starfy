@@ -8,6 +8,8 @@ import com.example.data.SubscriptionRepository
 import com.example.data.VpnQuickStore
 import com.example.model.AppSettings
 import com.example.model.ConnectionState
+import com.example.model.DpiBypassMode
+import com.example.model.LteMtuMode
 import com.example.model.ServerCategory
 import com.example.model.SubscriptionInfo
 import com.example.model.VpnServer
@@ -18,6 +20,7 @@ import com.example.ui.theme.AppThemeColor
 import com.example.ui.theme.CornerStyle
 import com.example.ui.theme.SpeedUnit
 import com.example.ui.theme.ThemeMode
+import com.example.vpn.VpnBypassEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -45,6 +48,13 @@ class VpnViewModel(
         private const val PREF_THEME_COLOR = "pref_theme_color"
         private const val PREF_THEME_MODE = "pref_theme_mode"
         private const val PREF_BYPASS_RU = "pref_bypass_ru"
+        private const val PREF_BYPASS_RU_IPS = "pref_bypass_ru_ips"
+        private const val PREF_BYPASS_RU_APPS = "pref_bypass_ru_apps"
+        private const val PREF_DPI_BYPASS_MODE = "pref_dpi_bypass_mode"
+        private const val PREF_LTE_MTU_MODE = "pref_lte_mtu_mode"
+        private const val PREF_BLOCK_QUIC = "pref_block_quic"
+        private const val PREF_BLOCK_ADS = "pref_block_ads"
+        private const val PREF_IPV6_ENABLED = "pref_ipv6_enabled"
         private const val PREF_KILL_SWITCH = "pref_kill_switch"
         private const val PREF_AUTO_CONNECT = "pref_auto_connect"
         private const val PREF_DNS_PROVIDER = "pref_dns_provider"
@@ -58,7 +68,7 @@ class VpnViewModel(
         private const val PREF_SHOW_GRAPH = "pref_show_graph"
         private const val PREF_STARFIELD = "pref_starfield"
 
-        private val EUROPE_CODES = setOf("AT", "DE", "NL", "PL", "LT", "SE", "EE", "EU", "GB", "FR", "CH")
+        private val EUROPE_CODES = setOf("AT", "DE", "NL", "PL", "LT", "SE", "EE", "EU", "GB", "FR", "CH", "FI")
     }
 
     val connectionState: StateFlow<ConnectionState> = StarfyVpnService.connectionState
@@ -79,7 +89,7 @@ class VpnViewModel(
 
     private val savedThemeMode = try {
         ThemeMode.valueOf(prefs.getString(PREF_THEME_MODE, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         ThemeMode.DARK
     }
 
@@ -92,29 +102,55 @@ class VpnViewModel(
             ThemeMode.LIGHT -> raw.compatibleWith(isDarkTheme = false)
             ThemeMode.SYSTEM -> raw
         }
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         AppThemeColor.CYAN
     }
 
     private val savedCornerStyle = try {
         CornerStyle.valueOf(prefs.getString(PREF_CORNER_STYLE, CornerStyle.ROUNDED.name) ?: CornerStyle.ROUNDED.name)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         CornerStyle.ROUNDED
     }
 
     private val savedSpeedUnit = try {
         SpeedUnit.valueOf(prefs.getString(PREF_SPEED_UNIT, SpeedUnit.BYTES.name) ?: SpeedUnit.BYTES.name)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         SpeedUnit.BYTES
+    }
+
+    private val savedDpiBypassMode = try {
+        DpiBypassMode.valueOf(
+            prefs.getString(PREF_DPI_BYPASS_MODE, DpiBypassMode.BALANCED.name)
+                ?: DpiBypassMode.BALANCED.name
+        )
+    } catch (_: Exception) {
+        DpiBypassMode.BALANCED
+    }
+
+    private val savedLteMtuMode = try {
+        LteMtuMode.valueOf(
+            prefs.getString(PREF_LTE_MTU_MODE, LteMtuMode.AUTO.name) ?: LteMtuMode.AUTO.name
+        )
+    } catch (_: Exception) {
+        LteMtuMode.AUTO
     }
 
     private val _appSettings = MutableStateFlow(
         AppSettings(
             bypassRussianDomains = prefs.getBoolean(PREF_BYPASS_RU, true),
+            bypassRussianIps = prefs.getBoolean(PREF_BYPASS_RU_IPS, true),
+            bypassRussianApps = prefs.getBoolean(PREF_BYPASS_RU_APPS, true),
+            dpiBypassMode = savedDpiBypassMode,
+            lteMtuMode = savedLteMtuMode,
+            blockQuic = prefs.getBoolean(PREF_BLOCK_QUIC, true),
+            blockAds = prefs.getBoolean(PREF_BLOCK_ADS, false),
+            ipv6Enabled = prefs.getBoolean(PREF_IPV6_ENABLED, false),
             killSwitch = prefs.getBoolean(PREF_KILL_SWITCH, false),
             autoConnect = prefs.getBoolean(PREF_AUTO_CONNECT, false),
-            dnsProvider = prefs.getString(PREF_DNS_PROVIDER, "Cloudflare (1.1.1.1)") ?: "Cloudflare (1.1.1.1)",
-            protocolMode = prefs.getString(PREF_PROTOCOL_MODE, "Авто (Рекомендуется)") ?: "Авто (Рекомендуется)",
+            dnsProvider = prefs.getString(PREF_DNS_PROVIDER, VpnBypassEngine.DNS_OPTIONS.first())
+                ?: VpnBypassEngine.DNS_OPTIONS.first(),
+            protocolMode = prefs.getString(PREF_PROTOCOL_MODE, VpnBypassEngine.PROTOCOL_OPTIONS.first())
+                ?: VpnBypassEngine.PROTOCOL_OPTIONS.first(),
             notificationsEnabled = prefs.getBoolean(PREF_NOTIF_ENABLED, true),
             themeColor = savedThemeColor,
             themeMode = savedThemeMode,
@@ -152,7 +188,10 @@ class VpnViewModel(
                 ServerCategory.ALL -> true
                 ServerCategory.FAST -> server.category == ServerCategory.FAST || server.name.contains("⚡")
                 ServerCategory.GAMING -> server.category == ServerCategory.GAMING || server.protocol.contains("Hysteria", ignoreCase = true)
-                ServerCategory.LTE -> server.category == ServerCategory.LTE || server.name.contains("LTE", ignoreCase = true)
+                ServerCategory.LTE -> server.category == ServerCategory.LTE ||
+                    server.name.contains("LTE", ignoreCase = true) ||
+                    server.network.equals("xhttp", ignoreCase = true) ||
+                    server.network.equals("ws", ignoreCase = true)
                 ServerCategory.EUROPE -> server.category == ServerCategory.EUROPE || server.countryCode in EUROPE_CODES
                 ServerCategory.USA -> server.category == ServerCategory.USA || server.countryCode == "US"
             }
@@ -160,6 +199,7 @@ class VpnViewModel(
                 server.name.contains(trimmedQuery, ignoreCase = true) ||
                 server.countryCode.contains(trimmedQuery, ignoreCase = true) ||
                 server.protocol.contains(trimmedQuery, ignoreCase = true) ||
+                server.network.contains(trimmedQuery, ignoreCase = true) ||
                 server.address.contains(trimmedQuery, ignoreCase = true)
 
             matchesCategory && matchesQuery
@@ -356,11 +396,26 @@ class VpnViewModel(
         updateSettings { it.copy(starfieldEnabled = enabled) }
     }
 
+    fun setDpiBypassMode(mode: DpiBypassMode) {
+        updateSettings { it.copy(dpiBypassMode = mode) }
+    }
+
+    fun setLteMtuMode(mode: LteMtuMode) {
+        updateSettings { it.copy(lteMtuMode = mode) }
+    }
+
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val newSettings = transform(_appSettings.value)
         _appSettings.value = newSettings
         prefs.edit()
             .putBoolean(PREF_BYPASS_RU, newSettings.bypassRussianDomains)
+            .putBoolean(PREF_BYPASS_RU_IPS, newSettings.bypassRussianIps)
+            .putBoolean(PREF_BYPASS_RU_APPS, newSettings.bypassRussianApps)
+            .putString(PREF_DPI_BYPASS_MODE, newSettings.dpiBypassMode.name)
+            .putString(PREF_LTE_MTU_MODE, newSettings.lteMtuMode.name)
+            .putBoolean(PREF_BLOCK_QUIC, newSettings.blockQuic)
+            .putBoolean(PREF_BLOCK_ADS, newSettings.blockAds)
+            .putBoolean(PREF_IPV6_ENABLED, newSettings.ipv6Enabled)
             .putBoolean(PREF_KILL_SWITCH, newSettings.killSwitch)
             .putBoolean(PREF_AUTO_CONNECT, newSettings.autoConnect)
             .putString(PREF_DNS_PROVIDER, newSettings.dnsProvider)

@@ -32,15 +32,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,7 +86,6 @@ import com.example.ui.VpnViewModel
 import com.example.ui.components.StarfyLogoBadge
 import com.example.ui.theme.StatusConnected
 import com.example.ui.util.FormatUtils
-import com.example.ui.util.cosmicBounceClick
 import com.example.ui.util.cosmicCardColor
 import com.example.ui.util.cosmicElevatedSurfaceColor
 import com.example.ui.util.rememberSmoothFlingBehavior
@@ -187,7 +187,7 @@ fun SubscriptionScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Вставьте ссылку на вашу подписку Starfy или любой совместимый v2ray / Xray / Hysteria провайдер",
+                                text = "Вставьте ссылку подписки Starfy или прямые ключи: VLESS Reality, XHTTP, Hysteria 2, VMess, Trojan, Shadowsocks (SS2022) или WireGuard",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -198,7 +198,7 @@ fun SubscriptionScreen(
                             OutlinedTextField(
                                 value = inputNewSubUrl,
                                 onValueChange = { inputNewSubUrl = it },
-                                placeholder = { Text("https://...", fontSize = 13.sp) },
+                                placeholder = { Text("https://... или vless:// / hy2://", fontSize = 13.sp) },
                                 singleLine = true,
                                 trailingIcon = {
                                     IconButton(
@@ -345,7 +345,7 @@ fun SubscriptionScreen(
             text = {
                 Column {
                     Text(
-                        text = "Вставьте новую ссылку подписки Starfy или v2ray/Xray:",
+                        text = "Вставьте новую ссылку подписки или ключ (vless://, hy2://, vmess://, trojan://, ss://, wireguard://):",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -356,7 +356,7 @@ fun SubscriptionScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = false,
                         maxLines = 3,
-                        placeholder = { Text("https://...") }
+                        placeholder = { Text("https://... или vless://...") }
                     )
                 }
             },
@@ -786,7 +786,7 @@ private fun ProviderLinksSection(
     ) {
         if (supportUrl.isNotBlank()) {
             ProviderLinkRow(
-                icon = Icons.Default.Send,
+                icon = Icons.AutoMirrored.Filled.Send,
                 title = "Служба поддержки",
                 url = supportUrl,
                 cardBg = cardBg,
@@ -818,12 +818,9 @@ private fun ProviderLinkRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .cosmicBounceClick(
-                pressedScale = 0.98f,
-                shape = shape,
-                onClick = onClick
-            )
+            .clip(shape)
             .background(cardBg, shape)
+            .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -857,7 +854,7 @@ private fun ProviderLinkRow(
             )
         }
         Icon(
-            imageVector = Icons.Default.OpenInNew,
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)

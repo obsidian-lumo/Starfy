@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -38,20 +37,27 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddToHomeScreen
-import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RoundedCorner
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
@@ -88,6 +94,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.VpnQuickToggleActivity
+import com.example.model.DpiBypassMode
+import com.example.model.LteMtuMode
 import com.example.service.StarfyTileService
 import com.example.ui.VpnViewModel
 import com.example.ui.components.StarfyLogoBadge
@@ -95,24 +103,13 @@ import com.example.ui.theme.AppThemeColor
 import com.example.ui.theme.CornerStyle
 import com.example.ui.theme.SpeedUnit
 import com.example.ui.theme.ThemeMode
+import com.example.ui.util.GroupedItemPosition
 import com.example.ui.util.cosmicBounceClick
 import com.example.ui.util.cosmicCardColor
+import com.example.ui.util.rememberGroupedItemShape
 import com.example.ui.util.rememberSmoothFlingBehavior
 import com.example.ui.util.rememberSmoothLazyListState
-
-private val DNS_OPTIONS = listOf(
-    "Cloudflare (1.1.1.1)",
-    "Google DNS (8.8.8.8)",
-    "Yandex DNS (77.88.8.8)",
-    "AdGuard DNS (Без рекламы)"
-)
-
-private val PROTOCOL_OPTIONS = listOf(
-    "Авто (Рекомендуется)",
-    "VLESS Reality (Максимальная маскировка)",
-    "Hysteria 2 (Игры и нестабильная сеть)",
-    "VLESS WebSocket (LTE/Обход)"
-)
+import com.example.vpn.VpnBypassEngine
 
 @Composable
 fun SettingsScreen(
@@ -128,9 +125,6 @@ fun SettingsScreen(
         ThemeMode.SYSTEM -> systemIsDark
     }
 
-    // Filter color palettes:
-    // - Dark theme active -> hide black palette (!palette.isDarkSwatch)
-    // - Light theme active -> hide light/white palette (!palette.isLightSwatch)
     val availablePalettes = remember(isDarkActive) {
         AppThemeColor.entries.filter { palette ->
             if (isDarkActive) !palette.isDarkSwatch else !palette.isLightSwatch
@@ -144,8 +138,12 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showDnsDialog by remember { mutableStateOf(false) }
     var showProtocolDialog by remember { mutableStateOf(false) }
+    var showDpiDialog by remember { mutableStateOf(false) }
+    var showMtuDialog by remember { mutableStateOf(false) }
     var showTileManualDialog by remember { mutableStateOf(false) }
 
+    // Decomposed into per-row LazyColumn items with M3 Expressive grouped corners so each row
+    // measures and recycles independently at 120fps with zero monolithic frame spikes.
     LazyColumn(
         state = listState,
         flingBehavior = flingBehavior,
@@ -153,15 +151,22 @@ fun SettingsScreen(
             .fillMaxSize()
             .testTag("settings_screen"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         item(key = "header_appearance", contentType = "header") {
             SettingsCategoryHeader(title = "Оформление и кастомизация")
         }
 
         item(key = "card_palette", contentType = "palette_card") {
-            SettingsCard(cardBg = cardBg) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(rememberGroupedItemShape(GroupedItemPosition.SINGLE))
+                    .background(cardBg)
+                    .padding(16.dp)
+            ) {
+                Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Palette,
@@ -214,8 +219,15 @@ fun SettingsScreen(
         }
 
         item(key = "card_theme_corners", contentType = "theme_corners") {
-            SettingsCard(cardBg = cardBg) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(rememberGroupedItemShape(GroupedItemPosition.SINGLE))
+                    .background(cardBg)
+                    .padding(16.dp)
+            ) {
+                Column {
                     Text(
                         text = "Режим интерфейса",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -243,7 +255,7 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    SettingsDivider(horizontalPadding = 0.dp)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
@@ -271,48 +283,50 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "card_display_tuning", contentType = "switch_card") {
-            SettingsCard(cardBg = cardBg) {
-                SettingsSwitchItem(
-                    icon = Icons.Default.AutoAwesome,
-                    title = "Звёздный космос на фоне",
-                    subtitle = "Мерцающие созвездия и космическое сияние на всех экранах Starfy",
-                    checked = settings.starfieldEnabled,
-                    onCheckedChange = { viewModel.setStarfieldEnabled(it) }
-                )
+        item(key = "switch_starfield", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.AutoAwesome,
+                title = "Звёздный космос на фоне",
+                subtitle = "Мерцающие созвездия и космическое сияние на всех экранах Starfy",
+                checked = settings.starfieldEnabled,
+                onCheckedChange = { viewModel.setStarfieldEnabled(it) },
+                cardBg = cardBg,
+                position = GroupedItemPosition.TOP
+            )
+        }
 
-                SettingsDivider()
-
-                AnimatedVisibility(
-                    visible = isDarkActive,
-                    enter = expandVertically(
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                    ) + fadeIn(tween(200)),
-                    exit = shrinkVertically(
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                    ) + fadeOut(tween(150))
-                ) {
-                    Column {
-                        SettingsSwitchItem(
-                            icon = Icons.Default.Contrast,
-                            title = "Глубокий вакуум (AMOLED)",
-                            subtitle = "Абсолютно чёрный космос (#000000) для контрастных звёзд и экономии OLED-экрана",
-                            checked = settings.amoledMode,
-                            onCheckedChange = { viewModel.setAmoledMode(it) }
-                        )
-
-                        SettingsDivider()
-                    }
-                }
-
-                SettingsSwitchItem(
-                    icon = Icons.Default.ColorLens,
-                    title = "Динамические цвета (Material You)",
-                    subtitle = "Извлекать цвета интерфейса из обоев устройства (Android 12+)",
-                    checked = settings.dynamicColor,
-                    onCheckedChange = { viewModel.setDynamicColor(it) }
+        item(key = "switch_amoled", contentType = "switch_animated_row") {
+            AnimatedVisibility(
+                visible = isDarkActive,
+                enter = expandVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) + fadeIn(tween(200)),
+                exit = shrinkVertically(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) + fadeOut(tween(150))
+            ) {
+                SettingsSwitchRow(
+                    icon = Icons.Default.Contrast,
+                    title = "Глубокий вакуум (AMOLED)",
+                    subtitle = "Абсолютно чёрный космос (#000000) для контрастных звёзд и экономии OLED-экрана",
+                    checked = settings.amoledMode,
+                    onCheckedChange = { viewModel.setAmoledMode(it) },
+                    cardBg = cardBg,
+                    position = GroupedItemPosition.MIDDLE
                 )
             }
+        }
+
+        item(key = "switch_dynamic_color", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.ColorLens,
+                title = "Динамические цвета (Material You)",
+                subtitle = "Извлекать цвета интерфейса из обоев устройства (Android 12+)",
+                checked = settings.dynamicColor,
+                onCheckedChange = { viewModel.setDynamicColor(it) },
+                cardBg = cardBg,
+                position = GroupedItemPosition.BOTTOM
+            )
         }
 
         item(key = "header_interface", contentType = "header") {
@@ -320,8 +334,14 @@ fun SettingsScreen(
         }
 
         item(key = "card_speed_unit", contentType = "speed_unit_card") {
-            SettingsCard(cardBg = cardBg) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(rememberGroupedItemShape(GroupedItemPosition.TOP))
+                    .background(cardBg)
+                    .padding(16.dp)
+            ) {
+                Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Speed,
@@ -364,110 +384,210 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "card_graph_haptics", contentType = "switch_card") {
-            SettingsCard(cardBg = cardBg) {
-                SettingsSwitchItem(
-                    icon = Icons.Default.Timeline,
-                    title = "Живой график скорости",
-                    subtitle = "Отображать пульсирующий график трафика в реальном времени при активном VPN",
-                    checked = settings.showLiveGraph,
-                    onCheckedChange = { viewModel.setShowLiveGraph(it) }
-                )
+        item(key = "switch_live_graph", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Timeline,
+                title = "Живой график скорости",
+                subtitle = "Отображать пульсирующий график трафика в реальном времени при активном VPN",
+                checked = settings.showLiveGraph,
+                onCheckedChange = { viewModel.setShowLiveGraph(it) },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
 
-                SettingsDivider()
-
-                SettingsSwitchItem(
-                    icon = Icons.Default.Vibration,
-                    title = "Тактильный отклик (Вибрация)",
-                    subtitle = "Приятная виброотдача при включении и переключении режимов VPN",
-                    checked = settings.hapticFeedback,
-                    onCheckedChange = { viewModel.setHapticFeedback(it) }
-                )
-            }
+        item(key = "switch_haptics", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Vibration,
+                title = "Тактильный отклик (Вибрация)",
+                subtitle = "Приятная виброотдача при включении и переключении режимов VPN",
+                checked = settings.hapticFeedback,
+                onCheckedChange = { viewModel.setHapticFeedback(it) },
+                cardBg = cardBg,
+                position = GroupedItemPosition.BOTTOM
+            )
         }
 
         item(key = "header_routing", contentType = "header") {
-            SettingsCategoryHeader(title = "Маршрутизация и правила")
+            SettingsCategoryHeader(title = "Обходы для России и фильтрация")
         }
 
-        item(key = "card_routing", contentType = "switch_card") {
-            SettingsCard(cardBg = cardBg) {
-                SettingsSwitchItem(
-                    icon = Icons.Default.AltRoute,
-                    title = "Обход российских сервисов",
-                    subtitle = "Сайты .ru, Yandex, VK, Ozon, Госуслуги и банки работают напрямую на максимальной скорости",
-                    checked = settings.bypassRussianDomains,
-                    onCheckedChange = { checked ->
-                        viewModel.updateSettings { it.copy(bypassRussianDomains = checked) }
-                    }
-                )
-            }
+        item(key = "switch_bypass_ru", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.AutoMirrored.Filled.AltRoute,
+                title = "Обход российских доменов (.ru/.рф)",
+                subtitle = "130+ доменов: Госуслуги, банки, Ozon, WB, Yandex, VK, Rutube и операторы LTE напрямую",
+                checked = settings.bypassRussianDomains,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(bypassRussianDomains = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.TOP
+            )
+        }
+
+        item(key = "switch_bypass_ru_ips", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Lan,
+                title = "Обход российских IP-подсетей и CGNAT",
+                subtitle = "Прямая маршрутизация точных РФ-сервисов и CGNAT 100.64.0.0/10 (Telegram идёт через VPN)",
+                checked = settings.bypassRussianIps,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(bypassRussianIps = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
+
+        item(key = "switch_bypass_ru_apps", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Apps,
+                title = "Исключить российские приложения",
+                subtitle = "Сбер, Т‑Банк, ВТБ, Альфа, Госуслуги, Mir Pay, Ozon и WB работают в обход туннеля",
+                checked = settings.bypassRussianApps,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(bypassRussianApps = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
+
+        item(key = "switch_block_ads", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Block,
+                title = "Блокировка рекламы и трекеров",
+                subtitle = "Фильтрация рекламных сетей и аналитики на уровне ядра для экономии трафика LTE",
+                checked = settings.blockAds,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(blockAds = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.BOTTOM
+            )
         }
 
         item(key = "header_security", contentType = "header") {
-            SettingsCategoryHeader(title = "Безопасность и сеть")
+            SettingsCategoryHeader(title = "Анти-DPI, мобильная сеть LTE и стандарты")
         }
 
-        item(key = "card_security", contentType = "security_card") {
-            SettingsCard(cardBg = cardBg) {
-                SettingsSwitchItem(
-                    icon = Icons.Default.Lock,
-                    title = "Kill Switch",
-                    subtitle = "Блокировать сетевой трафик устройства при случайном обрыве VPN соединения",
-                    checked = settings.killSwitch,
-                    onCheckedChange = { checked ->
-                        viewModel.updateSettings { it.copy(killSwitch = checked) }
-                    }
-                )
+        item(key = "click_dpi_mode", contentType = "click_row") {
+            SettingsClickableRow(
+                icon = Icons.Default.Security,
+                title = "Обход DPI / ТСПУ (Фрагментация)",
+                subtitle = settings.dpiBypassMode.title,
+                onClick = { showDpiDialog = true },
+                cardBg = cardBg,
+                position = GroupedItemPosition.TOP
+            )
+        }
 
-                SettingsDivider()
+        item(key = "click_mtu_mode", contentType = "click_row") {
+            SettingsClickableRow(
+                icon = Icons.Default.CellTower,
+                title = "Размер MTU для LTE / Wi‑Fi",
+                subtitle = settings.lteMtuMode.title,
+                onClick = { showMtuDialog = true },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
 
-                SettingsClickableItem(
-                    icon = Icons.Default.Dns,
-                    title = "DNS Сервер",
-                    subtitle = settings.dnsProvider,
-                    onClick = { showDnsDialog = true }
-                )
+        item(key = "switch_block_quic", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.NetworkCheck,
+                title = "Блокировать QUIC (UDP 443) в туннеле",
+                subtitle = "Принудительно переводит браузеры и видео с нестабильного на LTE QUIC на быстрый TLS",
+                checked = settings.blockQuic,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(blockQuic = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
 
-                SettingsDivider()
+        item(key = "switch_ipv6", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Public,
+                title = "Маршрутизация IPv6 в туннеле",
+                subtitle = "Отключите, если на LTE (464XLAT) не грузятся сайты — остаётся надёжный IPv4-туннель",
+                checked = settings.ipv6Enabled,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(ipv6Enabled = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
 
-                SettingsClickableItem(
-                    icon = Icons.Default.Tune,
-                    title = "Предпочитаемый протокол",
-                    subtitle = settings.protocolMode,
-                    onClick = { showProtocolDialog = true }
-                )
-            }
+        item(key = "switch_kill_switch", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Lock,
+                title = "Kill Switch",
+                subtitle = "Не разрешать обход VPN-интерфейса при активной защите устройства",
+                checked = settings.killSwitch,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(killSwitch = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
+
+        item(key = "click_dns", contentType = "click_row") {
+            SettingsClickableRow(
+                icon = Icons.Default.Dns,
+                title = "DNS Сервер (DoH)",
+                subtitle = settings.dnsProvider,
+                onClick = { showDnsDialog = true },
+                cardBg = cardBg,
+                position = GroupedItemPosition.MIDDLE
+            )
+        }
+
+        item(key = "click_protocol", contentType = "click_row") {
+            SettingsClickableRow(
+                icon = Icons.Default.Tune,
+                title = "Предпочитаемый стандарт VPN",
+                subtitle = settings.protocolMode,
+                onClick = { showProtocolDialog = true },
+                cardBg = cardBg,
+                position = GroupedItemPosition.BOTTOM
+            )
         }
 
         item(key = "header_behavior", contentType = "header") {
             SettingsCategoryHeader(title = "Поведение приложения")
         }
 
-        item(key = "card_behavior", contentType = "switch_card") {
-            SettingsCard(cardBg = cardBg) {
-                SettingsSwitchItem(
-                    icon = Icons.Default.PlayArrow,
-                    title = "Авто-подключение",
-                    subtitle = "Автоматически подключать быстрый сервер при открытии приложения",
-                    checked = settings.autoConnect,
-                    onCheckedChange = { checked ->
-                        viewModel.updateSettings { it.copy(autoConnect = checked) }
-                    }
-                )
+        item(key = "switch_autoconnect", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.PlayArrow,
+                title = "Авто-подключение",
+                subtitle = "Автоматически подключать быстрый сервер при открытии приложения",
+                checked = settings.autoConnect,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(autoConnect = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.TOP
+            )
+        }
 
-                SettingsDivider()
-
-                SettingsSwitchItem(
-                    icon = Icons.Default.Notifications,
-                    title = "Уведомления в шторке",
-                    subtitle = "Отображать постоянный статус и скорость соединения в уведомлениях",
-                    checked = settings.notificationsEnabled,
-                    onCheckedChange = { checked ->
-                        viewModel.updateSettings { it.copy(notificationsEnabled = checked) }
-                    }
-                )
-            }
+        item(key = "switch_notifications", contentType = "switch_row") {
+            SettingsSwitchRow(
+                icon = Icons.Default.Notifications,
+                title = "Уведомления в шторке",
+                subtitle = "Отображать постоянный статус и скорость соединения в уведомлениях",
+                checked = settings.notificationsEnabled,
+                onCheckedChange = { checked ->
+                    viewModel.updateSettings { it.copy(notificationsEnabled = checked) }
+                },
+                cardBg = cardBg,
+                position = GroupedItemPosition.BOTTOM
+            )
         }
 
         // Moved to bottom of settings list per user request
@@ -475,138 +595,144 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = stringResource(R.string.settings_header_quick_controls))
         }
 
-        item(key = "card_quick_controls", contentType = "quick_controls_card") {
-            SettingsCard(cardBg = cardBg) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .cosmicBounceClick(pressedScale = 0.985f) {
-                            StarfyTileService.requestAddTileToControlPanel(context) { outcome ->
-                                when (outcome) {
-                                    StarfyTileService.AddTileOutcome.ADDED -> {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.qs_tile_added_toast),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                    StarfyTileService.AddTileOutcome.ALREADY_ADDED -> {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.qs_tile_already_added_toast),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                    StarfyTileService.AddTileOutcome.NEEDS_MANUAL_ADD -> {
-                                        showTileManualDialog = true
-                                    }
-                                    StarfyTileService.AddTileOutcome.DISMISSED -> Unit
+        item(key = "action_qs_tile", contentType = "quick_action_row") {
+            val shape = rememberGroupedItemShape(GroupedItemPosition.TOP)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(shape)
+                    .background(cardBg, shape)
+                    .clickable {
+                        StarfyTileService.requestAddTileToControlPanel(context) { outcome ->
+                            when (outcome) {
+                                StarfyTileService.AddTileOutcome.ADDED -> {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.qs_tile_added_toast),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
+                                StarfyTileService.AddTileOutcome.ALREADY_ADDED -> {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.qs_tile_already_added_toast),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                StarfyTileService.AddTileOutcome.NEEDS_MANUAL_ADD -> {
+                                    showTileManualDialog = true
+                                }
+                                StarfyTileService.AddTileOutcome.DISMISSED -> Unit
                             }
                         }
-                        .padding(16.dp)
-                        .testTag("add_qs_tile_button"),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_qs_starfy),
-                            contentDescription = stringResource(R.string.settings_add_qs_tile_title),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_add_qs_tile_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.settings_add_qs_tile_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp
-                        )
-                    }
-                }
-
-                SettingsDivider()
-
-                Row(
+                    .padding(16.dp)
+                    .testTag("add_qs_tile_button"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .cosmicBounceClick(pressedScale = 0.985f) {
-                            val supported = VpnQuickToggleActivity.requestPinToggleShortcut(context)
-                            val msgRes = if (supported) {
-                                R.string.shortcut_pinned_toast
-                            } else {
-                                R.string.shortcut_not_supported_toast
-                            }
-                            Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
-                        }
-                        .padding(16.dp)
-                        .testTag("pin_vpn_shortcut_button"),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AddToHomeScreen,
-                        contentDescription = stringResource(R.string.settings_pin_shortcut_title),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
+                        painter = painterResource(id = R.drawable.ic_qs_starfy),
+                        contentDescription = stringResource(R.string.settings_add_qs_tile_title),
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_pin_shortcut_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.settings_pin_shortcut_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp
-                        )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_add_qs_tile_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_add_qs_tile_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+
+        item(key = "action_pin_shortcut", contentType = "quick_action_row") {
+            val shape = rememberGroupedItemShape(GroupedItemPosition.BOTTOM)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(shape)
+                    .background(cardBg, shape)
+                    .clickable {
+                        val supported = VpnQuickToggleActivity.requestPinToggleShortcut(context)
+                        val msgRes = if (supported) {
+                            R.string.shortcut_pinned_toast
+                        } else {
+                            R.string.shortcut_not_supported_toast
+                        }
+                        Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
                     }
+                    .padding(16.dp)
+                    .testTag("pin_vpn_shortcut_button"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.AddToHomeScreen,
+                    contentDescription = stringResource(R.string.settings_pin_shortcut_title),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_pin_shortcut_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_pin_shortcut_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
                 }
             }
         }
 
         item(key = "card_about", contentType = "about") {
-            SettingsCard(cardBg = cardBg) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StarfyLogoBadge(size = 40.dp)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "Starfy ✦",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Версия 2.0 Cosmic • Нативный Xray Core с VLESS Reality и Hysteria 2",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            val shape = rememberGroupedItemShape(GroupedItemPosition.SINGLE)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .clip(shape)
+                    .background(cardBg, shape)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StarfyLogoBadge(size = 40.dp)
+                Spacer(modifier = Modifier.width(14.dp))
+                Column {
+                    Text(
+                        text = "Starfy ✦",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Версия 2.1 Cosmic • Xray Core: VLESS Reality, XHTTP, Hysteria 2, VMess, Trojan, Shadowsocks, WireGuard",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -616,13 +742,103 @@ fun SettingsScreen(
         }
     }
 
+    if (showDpiDialog) {
+        AlertDialog(
+            onDismissRequest = { showDpiDialog = false },
+            title = { Text("Обход DPI / ТСПУ") },
+            text = {
+                Column {
+                    DpiBypassMode.entries.forEach { mode ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setDpiBypassMode(mode)
+                                    showDpiDialog = false
+                                }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            RadioButton(
+                                selected = settings.dpiBypassMode == mode,
+                                onClick = {
+                                    viewModel.setDpiBypassMode(mode)
+                                    showDpiDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = mode.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = mode.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDpiDialog = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
+    if (showMtuDialog) {
+        AlertDialog(
+            onDismissRequest = { showMtuDialog = false },
+            title = { Text("Размер MTU (Мобильный LTE)") },
+            text = {
+                Column {
+                    LteMtuMode.entries.forEach { mtuOption ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setLteMtuMode(mtuOption)
+                                    showMtuDialog = false
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            RadioButton(
+                                selected = settings.lteMtuMode == mtuOption,
+                                onClick = {
+                                    viewModel.setLteMtuMode(mtuOption)
+                                    showMtuDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = mtuOption.title, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showMtuDialog = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
     if (showDnsDialog) {
         AlertDialog(
             onDismissRequest = { showDnsDialog = false },
             title = { Text("Выберите DNS-сервер") },
             text = {
                 Column {
-                    DNS_OPTIONS.forEach { dns ->
+                    VpnBypassEngine.DNS_OPTIONS.forEach { dns ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -659,10 +875,10 @@ fun SettingsScreen(
     if (showProtocolDialog) {
         AlertDialog(
             onDismissRequest = { showProtocolDialog = false },
-            title = { Text("Предпочитаемый протокол") },
+            title = { Text("Предпочитаемый стандарт VPN") },
             text = {
                 Column {
-                    PROTOCOL_OPTIONS.forEach { proto ->
+                    VpnBypassEngine.PROTOCOL_OPTIONS.forEach { proto ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -727,20 +943,12 @@ private fun PaletteSwatchItem(
         ),
         label = "swatch_scale"
     )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isSelected) 3.dp else 1.dp,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "swatch_border"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
-        animationSpec = tween(180),
-        label = "swatch_border_color"
-    )
+    val borderWidth = if (isSelected) 3.dp else 1.dp
+    val borderColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -751,17 +959,10 @@ private fun PaletteSwatchItem(
                 scaleX = s
                 scaleY = s
             }
-            .cosmicBounceClick(
-                pressedScale = 0.90f,
-                shape = CircleShape,
-                onClick = onSelect
-            )
+            .clip(CircleShape)
             .background(colorOption.primary, CircleShape)
-            .border(
-                width = borderWidth,
-                color = borderColor,
-                shape = CircleShape
-            )
+            .border(width = borderWidth, color = borderColor, shape = CircleShape)
+            .clickable(onClick = onSelect)
     ) {
         AnimatedVisibility(
             visible = isSelected,
@@ -793,17 +994,17 @@ private fun CosmicChoiceChip(
 ) {
     val bg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "chip_bg"
     )
     val fg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "chip_fg"
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "chip_border"
     )
     val shape = MaterialTheme.shapes.small
@@ -848,36 +1049,26 @@ private fun SettingsCategoryHeader(title: String) {
         text = title,
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp)
     )
 }
 
 @Composable
-private fun SettingsCard(
-    cardBg: Color,
-    content: @Composable () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(cardBg)
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun SettingsSwitchItem(
+private fun SettingsSwitchRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    cardBg: Color,
+    position: GroupedItemPosition
 ) {
+    val shape = rememberGroupedItemShape(position)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
+            .background(cardBg, shape)
             .clickable { onCheckedChange(!checked) }
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -916,16 +1107,21 @@ private fun SettingsSwitchItem(
 }
 
 @Composable
-private fun SettingsClickableItem(
+private fun SettingsClickableRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    cardBg: Color,
+    position: GroupedItemPosition
 ) {
+    val shape = rememberGroupedItemShape(position)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .cosmicBounceClick(pressedScale = 0.985f, onClick = onClick)
+            .clip(shape)
+            .background(cardBg, shape)
+            .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -950,12 +1146,4 @@ private fun SettingsClickableItem(
             )
         }
     }
-}
-
-@Composable
-private fun SettingsDivider(horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp) {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(horizontal = horizontalPadding)
-    )
 }

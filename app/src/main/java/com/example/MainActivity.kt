@@ -305,12 +305,12 @@ fun StarfyApp(
                     val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                     (slideInHorizontally(
                         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> (fullWidth * 0.06f * direction).toInt() }
-                    ) + fadeIn(animationSpec = tween(durationMillis = 200)))
+                        initialOffsetX = { fullWidth -> (fullWidth * 0.04f * direction).toInt() }
+                    ) + fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)))
                         .togetherWith(
                             slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> (-fullWidth * 0.06f * direction).toInt() }
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> (-fullWidth * 0.04f * direction).toInt() }
                             ) + fadeOut(animationSpec = tween(durationMillis = 150))
                         )
                         .using(SizeTransform(clip = false))

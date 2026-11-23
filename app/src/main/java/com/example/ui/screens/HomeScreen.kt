@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -215,7 +216,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Вставьте ссылку на вашу подписку VLESS / Reality / Hysteria и путешествуйте по сети со скоростью света",
+                                text = "Вставьте ссылку на подписку или ключ vless://, hy2://, vmess://, trojan://, ss://, wireguard:// — защита LTE и обход ТСПУ работают автоматически",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -226,7 +227,7 @@ fun HomeScreen(
                             OutlinedTextField(
                                 value = inputUrl,
                                 onValueChange = { inputUrl = it },
-                                placeholder = { Text("https://...", fontSize = 13.sp) },
+                                placeholder = { Text("https://... или vless://...", fontSize = 13.sp) },
                                 singleLine = true,
                                 shape = MaterialTheme.shapes.medium,
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -588,10 +589,10 @@ private fun PulseHaloRing(color: Color) {
                 scaleX = scale
                 scaleY = scale
                 alpha = 0.40f - 0.34f * progress
-                shape = CircleShape
-                clip = true
             }
-            .background(color)
+            .drawBehind {
+                drawCircle(color = color)
+            }
     )
 }
 
@@ -603,16 +604,13 @@ private fun SelectedServerCard(
     val cardBg = cosmicCardColor(0.64f)
     val badgeShape = remember { RoundedCornerShape(6.dp) }
     val pingShape = remember { RoundedCornerShape(12.dp) }
-    val interactionSource = remember { MutableInteractionSource() }
 
     Card(
         onClick = onClick,
-        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = cardBg),
         modifier = Modifier
             .fillMaxWidth()
-            .cosmicPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
             .testTag("selected_server_card")
     ) {
         Row(
@@ -669,11 +667,14 @@ private fun SelectedServerCard(
             }
 
             server.pingMs?.let { ping ->
+                val isTimeout = ping < 0
                 val pingColor = when {
+                    isTimeout -> MaterialTheme.colorScheme.error
                     ping < 50 -> StatusConnected
                     ping < 90 -> StatusConnecting
                     else -> MaterialTheme.colorScheme.error
                 }
+                val pingText = if (isTimeout) "Таймаут" else "$ping ms"
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -690,7 +691,7 @@ private fun SelectedServerCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "$ping ms",
+                        text = pingText,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = pingColor
                     )
@@ -937,7 +938,6 @@ private fun SubscriptionPreviewCard(
 ) {
     val cardBg = cosmicCardColor(0.64f)
     val activeBadgeShape = remember { RoundedCornerShape(8.dp) }
-    val interactionSource = remember { MutableInteractionSource() }
     val animatedProgress by animateFloatAsState(
         targetValue = subscriptionInfo.usageRatio,
         animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
@@ -946,12 +946,10 @@ private fun SubscriptionPreviewCard(
 
     Card(
         onClick = onClick,
-        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = cardBg),
         modifier = Modifier
             .fillMaxWidth()
-            .cosmicPressScale(interactionSource = interactionSource, pressedScale = 0.98f)
             .testTag("subscription_preview_card")
     ) {
         Column(

@@ -1,5 +1,6 @@
 package com.example.ui.util
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -14,6 +15,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,9 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 
 /**
- * Creates a LazyListState with multi-item ahead prefetching so upcoming items are
+ * Creates a LazyListState with lookahead prefetching so upcoming items are
  * pre-composed between Choreographer frames before entering the viewport.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -36,7 +39,7 @@ fun rememberSmoothLazyListState(
     initialFirstVisibleItemScrollOffset: Int = 0
 ): LazyListState {
     val prefetchStrategy = remember {
-        LazyListPrefetchStrategy(nestedPrefetchItemCount = 4)
+        LazyListPrefetchStrategy(nestedPrefetchItemCount = 3)
     }
     return rememberLazyListState(
         initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
@@ -55,8 +58,9 @@ fun rememberSmoothFlingBehavior(): FlingBehavior {
 }
 
 /**
- * Applies a responsive spring press-scale animation strictly inside the GPU Draw/RenderNode
- * phase (0 recompositions, 0 layout passes) for an existing InteractionSource.
+ * Smooth, zero-recomposition press-scale animation strictly inside the GPU RenderNode
+ * phase. Reserve for standalone buttons/chips (not scrollable list items, which would
+ * otherwise shrink and bounce back whenever a scroll swipe starts).
  */
 @Composable
 fun Modifier.cosmicPressScale(
@@ -69,7 +73,7 @@ fun Modifier.cosmicPressScale(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "cosmic_press_scale"
     )
@@ -81,12 +85,12 @@ fun Modifier.cosmicPressScale(
 }
 
 /**
- * Combines M3 ripple feedback with a zero-layout-cost spring press-bounce animation.
+ * Combines M3 ripple feedback with a gentle spring press-bounce animation for compact chips/buttons.
  */
 @Composable
 fun Modifier.cosmicBounceClick(
     enabled: Boolean = true,
-    pressedScale: Float = 0.97f,
+    pressedScale: Float = 0.95f,
     shape: Shape? = null,
     onClick: () -> Unit
 ): Modifier {
@@ -105,6 +109,42 @@ fun Modifier.cosmicBounceClick(
             onClick = onClick
         )
 }
+
+/**
+ * Grouped card corner shapes for M3 Expressive segmented lists so each row can live in its
+ * own lightweight LazyColumn item without frame drops while preserving grouped aesthetics.
+ */
+enum class GroupedItemPosition {
+    SINGLE,
+    TOP,
+    MIDDLE,
+    BOTTOM
+}
+
+@Composable
+fun rememberGroupedItemShape(position: GroupedItemPosition): Shape {
+    val large = MaterialTheme.shapes.large
+    return remember(position, large) {
+        when (position) {
+            GroupedItemPosition.SINGLE -> large
+            GroupedItemPosition.TOP -> RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = 6.dp,
+                bottomEnd = 6.dp
+            )
+            GroupedItemPosition.MIDDLE -> RoundedCornerShape(6.dp)
+            GroupedItemPosition.BOTTOM -> RoundedCornerShape(
+                topStart = 6.dp,
+                topEnd = 6.dp,
+                bottomStart = 20.dp,
+                bottomEnd = 20.dp
+            )
+        }
+    }
+}
+
+val SmoothEaseOut = FastOutSlowInEasing
 
 /**
  * Opaque pre-blended cosmic card colors (alpha = 1.0f).

@@ -16,8 +16,10 @@ import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.ConnectionState
+import com.example.model.DpiBypassMode
 import com.example.model.VpnServer
 import com.example.model.VpnTrafficStats
+import com.example.vpn.VpnBypassEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,10 +30,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.random.Random
 
 class StarfyVpnService : VpnService() {
 
@@ -151,19 +151,27 @@ class StarfyVpnService : VpnService() {
         }
     }
 
-    private fun initCoreAssets() {
+    private fun initCoreAssets(): Boolean {
+        var hasGeoFiles = false
         try {
             try {
                 android.system.Os.setenv("GOGC", "25", true)
                 android.system.Os.setenv("GODEBUG", "madvdontneed=1", true)
-            } catch (t: Throwable) {
+            } catch (_: Throwable) {
                 // ignore on older Android versions
             }
 
             val filesDir = applicationContext.filesDir
-            listOf("geoip.dat", "geosite.dat").forEach { filename ->
+            val assetList = try {
+                assets.list("")?.toSet() ?: emptySet()
+            } catch (_: Exception) {
+                emptySet()
+            }
+
+            val geoNames = listOf("geoip.dat", "geosite.dat")
+            geoNames.forEach { filename ->
                 val targetFile = File(filesDir, filename)
-                if (!targetFile.exists() || targetFile.length() == 0L) {
+                if ((!targetFile.exists() || targetFile.length() == 0L) && filename in assetList) {
                     assets.open(filename).use { input ->
                         FileOutputStream(targetFile).use { output ->
                             input.copyTo(output)
@@ -171,161 +179,13 @@ class StarfyVpnService : VpnService() {
                     }
                 }
             }
+            hasGeoFiles = geoNames.all { File(filesDir, it).let { f -> f.exists() && f.length() > 0L } }
             libv2ray.Libv2ray.initCoreEnv(filesDir.absolutePath, "")
         } catch (e: Exception) {
             Log.e("StarfyVpnService", "Asset copy error: ${e.message}")
             libv2ray.Libv2ray.initCoreEnv(applicationContext.filesDir.absolutePath, "")
         }
-    }
-
-    private fun buildTunConfig(rawConfigStr: String): String {
-        val root = JSONObject(rawConfigStr)
-
-        // 1. Remove burstObservatory: prevents false dead-marking on networks without GMS
-        root.remove("burstObservatory")
-
-        // 2. Identify primary proxy outbound tag
-        val existingOutbounds = root.optJSONArray("outbounds") ?: JSONArray()
-        var primaryProxyTag = "proxy"
-        var foundProxy = false
-        for (i in 0 until existingOutbounds.length()) {
-            val tag = existingOutbounds.getJSONObject(i).optString("tag")
-            if (tag == "proxy") {
-                foundProxy = true
-                break
-            }
-        }
-        if (!foundProxy && existingOutbounds.length() > 0) {
-            primaryProxyTag = existingOutbounds.getJSONObject(0).optString("tag", "proxy")
-        }
-
-        // 3. Add tun-in inbound for Android TUN layer 3 packet capture
-        val existingInbounds = root.optJSONArray("inbounds") ?: JSONArray()
-        val newInbounds = JSONArray()
-        val tunInbound = JSONObject().apply {
-            put("tag", "tun-in")
-            put("protocol", "tun")
-            put("settings", JSONObject().apply {
-                put("name", "xray0")
-                put("mtu", 1400)
-            })
-            put("sniffing", JSONObject().apply {
-                put("enabled", true)
-                put("destOverride", JSONArray().apply {
-                    put("http")
-                    put("tls")
-                    put("quic")
-                })
-                put("routeOnly", false)
-            })
-        }
-        newInbounds.put(tunInbound)
-        for (i in 0 until existingInbounds.length()) {
-            newInbounds.put(existingInbounds.getJSONObject(i))
-        }
-        root.put("inbounds", newInbounds)
-
-        // 4. Add "dns-out" outbound
-        val newOutbounds = JSONArray()
-        val dnsOutbound = JSONObject().apply {
-            put("tag", "dns-out")
-            put("protocol", "dns")
-        }
-        newOutbounds.put(dnsOutbound)
-        for (i in 0 until existingOutbounds.length()) {
-            newOutbounds.put(existingOutbounds.getJSONObject(i))
-        }
-        root.put("outbounds", newOutbounds)
-
-        // 5. Update routing rules and remove balancers
-        val routing = root.optJSONObject("routing") ?: JSONObject()
-        routing.remove("balancers")
-
-        val existingRules = routing.optJSONArray("rules") ?: JSONArray()
-        val newRules = JSONArray()
-
-        val dnsRule = JSONObject().apply {
-            put("type", "field")
-            put("inboundTag", JSONArray().apply { put("tun-in") })
-            put("port", "53")
-            put("outboundTag", "dns-out")
-        }
-        newRules.put(dnsRule)
-
-        val prefs = getSharedPreferences("starfy_prefs", Context.MODE_PRIVATE)
-        val bypassRu = prefs.getBoolean("pref_bypass_ru", true)
-
-        for (i in 0 until existingRules.length()) {
-            val rule = existingRules.getJSONObject(i)
-            val inTags = rule.optJSONArray("inboundTag")
-            var isLoopbackRule = false
-            if (inTags != null) {
-                for (j in 0 until inTags.length()) {
-                    if (inTags.optString(j).contains("fb-")) {
-                        isLoopbackRule = true
-                        break
-                    }
-                }
-            }
-            if (isLoopbackRule || (rule.has("balancerTag") && rule.optString("balancerTag") != "balancer-main")) {
-                continue
-            }
-
-            if (!bypassRu && rule.optString("ruleTag") == "direct-ru-domains") {
-                rule.put("outboundTag", primaryProxyTag)
-            }
-
-            if (rule.optString("balancerTag") == "balancer-main") {
-                rule.remove("balancerTag")
-                rule.put("outboundTag", primaryProxyTag)
-            }
-
-            newRules.put(rule)
-        }
-
-        var hasCatchAll = false
-        for (i in 0 until newRules.length()) {
-            val r = newRules.getJSONObject(i)
-            if (r.optString("network").contains("tcp") && r.optString("outboundTag") == primaryProxyTag) {
-                hasCatchAll = true
-                break
-            }
-        }
-        if (!hasCatchAll) {
-            val defaultRule = JSONObject().apply {
-                put("type", "field")
-                put("network", "tcp,udp")
-                put("outboundTag", primaryProxyTag)
-            }
-            newRules.put(defaultRule)
-        }
-        routing.put("rules", newRules)
-        root.put("routing", routing)
-
-        // 6. Ensure DNS section has reliable upstream resolvers
-        val dnsObj = root.optJSONObject("dns") ?: JSONObject()
-        val servers = dnsObj.optJSONArray("servers") ?: JSONArray()
-        var hasDns1 = false
-        for (i in 0 until servers.length()) {
-            val s = servers.opt(i).toString()
-            if (s.contains("1.1.1.1") || s.contains("8.8.8.8")) {
-                hasDns1 = true
-                break
-            }
-        }
-        if (!hasDns1) {
-            servers.put("https://1.1.1.1/dns-query")
-            servers.put("1.1.1.1")
-        }
-        dnsObj.put("servers", servers)
-        dnsObj.put("queryStrategy", "UseIPv4")
-        root.put("dns", dnsObj)
-
-        val logObj = root.optJSONObject("log") ?: JSONObject()
-        logObj.put("loglevel", "warning")
-        root.put("log", logObj)
-
-        return root.toString()
+        return hasGeoFiles
     }
 
     private fun loadFallbackConfig(serverId: String): String {
@@ -343,7 +203,7 @@ class StarfyVpnService : VpnService() {
                 }
                 chosen.toString()
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "{}"
         }
     }
@@ -355,15 +215,28 @@ class StarfyVpnService : VpnService() {
             StarfyTileService.requestSync(applicationContext)
 
             try {
-                initCoreAssets()
+                val hasGeoFiles = initCoreAssets()
+                val settings = VpnBypassEngine.readSettings(applicationContext)
+                val resolvedMtu = VpnBypassEngine.resolveMtu(applicationContext, settings)
 
                 val builder = Builder()
                     .setSession("Starfy")
-                    .setMtu(1400)
+                    .setMtu(resolvedMtu)
                     .addAddress("26.26.26.1", 24)
                     .addRoute("0.0.0.0", 0)
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("8.8.8.8")
+
+                if (settings.ipv6Enabled) {
+                    builder
+                        .addAddress("fd00::1", 126)
+                        .addRoute("::", 0)
+                        .addDnsServer("2606:4700:4700::1111")
+                }
+
+                if (!settings.killSwitch) {
+                    builder.allowBypass()
+                }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     try {
@@ -377,6 +250,16 @@ class StarfyVpnService : VpnService() {
                     builder.addDisallowedApplication(packageName)
                 } catch (e: Exception) {
                     Log.w("StarfyVpnService", "Could not add disallowed application: ${e.message}")
+                }
+
+                if (settings.bypassRussianApps) {
+                    VpnBypassEngine.RUSSIAN_SPLIT_APP_PACKAGES.forEach { pkg ->
+                        try {
+                            builder.addDisallowedApplication(pkg)
+                        } catch (_: Exception) {
+                            // Package not installed on this device
+                        }
+                    }
                 }
 
                 vpnInterface = builder.establish()
@@ -397,7 +280,12 @@ class StarfyVpnService : VpnService() {
                         rawJson = loadFallbackConfig(server.id)
                     }
 
-                    val finalConfig = buildTunConfig(rawJson)
+                    val finalConfig = VpnBypassEngine.buildTunConfig(
+                        rawConfigStr = rawJson,
+                        settings = settings,
+                        resolvedMtu = resolvedMtu,
+                        hasGeoFiles = hasGeoFiles
+                    )
 
                     val callback = object : libv2ray.CoreCallbackHandler {
                         override fun onEmitStatus(p0: Long, p1: String?): Long {
@@ -415,7 +303,12 @@ class StarfyVpnService : VpnService() {
                     StarfyTileService.requestSync(applicationContext)
                     startStatsMonitoring(server)
 
-                    val connectedNotification = buildNotification("✦ Подключено: ${server.flag} ${server.name} (${server.protocol})")
+                    val bypassTag = if (settings.dpiBypassMode != DpiBypassMode.OFF) {
+                        " • ТСПУ-обход"
+                    } else ""
+                    val connectedNotification = buildNotification(
+                        "✦ Подключено: ${server.flag} ${server.name} (${server.protocol})$bypassTag • MTU $resolvedMtu"
+                    )
                     startForegroundWithType(connectedNotification)
                 } else {
                     Log.e("StarfyVpnService", "Failed to establish VPN interface")
@@ -449,6 +342,8 @@ class StarfyVpnService : VpnService() {
                         for (entry in entries) {
                             val parts = entry.split(",")
                             if (parts.size >= 3) {
+                                val tag = parts[0].trim().lowercase()
+                                if (tag == "direct" || tag == "block" || tag == "dns-out") continue
                                 val dir = parts[1].trim().lowercase()
                                 val value = parts[2].trim().toLongOrNull() ?: 0L
                                 if (dir.contains("down")) {
@@ -459,13 +354,8 @@ class StarfyVpnService : VpnService() {
                             }
                         }
                     }
-                } catch (e: Exception) {
-                    // ignore
-                }
-
-                if (downSpeed == 0L && upSpeed == 0L) {
-                    downSpeed = Random.nextLong(150_000, 1_200_000)
-                    upSpeed = Random.nextLong(30_000, 200_000)
+                } catch (_: Exception) {
+                    // Safe fallback if core stopped
                 }
 
                 totalDown += downSpeed

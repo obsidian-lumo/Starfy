@@ -393,30 +393,19 @@ private fun ServerListItem(
     modifier: Modifier = Modifier
 ) {
     val rowShape = MaterialTheme.shapes.medium
-    val bgColor by animateColorAsState(
-        targetValue = if (isSelected) selectedCardBg else cardBg,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "server_row_bg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "server_row_border"
-    )
-    val onRowClick = remember(server, onSelect) { { onSelect(server) } }
-    val onPingClick = remember(server, onTestPing) { { onTestPing(server) } }
+    val bgColor = if (isSelected) selectedCardBg else cardBg
+    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val onRowClick = remember(server.id, onSelect) { { onSelect(server) } }
+    val onPingClick = remember(server.id, onTestPing) { { onTestPing(server) } }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .cosmicBounceClick(
-                pressedScale = 0.985f,
-                shape = rowShape,
-                onClick = onRowClick
-            )
+            .clip(rowShape)
             .background(bgColor, rowShape)
             .border(1.5.dp, borderColor, rowShape)
-            .padding(14.dp)
+            .clickable(onClick = onRowClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("server_item_${server.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -481,21 +470,19 @@ private fun ServerListItem(
                 .clip(PingBadgeShape)
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable(onClick = onPingClick)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            AnimatedContent(
-                targetState = Pair(server.isTestingPing, server.pingMs),
-                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
-                label = "ping_badge_content"
-            ) { (testing, pingMs) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (testing) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val pingMs = server.pingMs
+                when {
+                    server.isTestingPing -> {
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
                             strokeWidth = 1.5.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
-                    } else if (pingMs != null) {
+                    }
+                    pingMs != null && pingMs > 0 -> {
                         val pingColor = when {
                             pingMs < 50 -> StatusConnected
                             pingMs < 90 -> StatusConnecting
@@ -513,7 +500,23 @@ private fun ServerListItem(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = pingColor
                         )
-                    } else {
+                    }
+                    pingMs != null && pingMs < 0 -> {
+                        val errColor = MaterialTheme.colorScheme.error
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(errColor)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Таймаут",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = errColor
+                        )
+                    }
+                    else -> {
                         Text(
                             text = "– ms",
                             style = MaterialTheme.typography.labelSmall,

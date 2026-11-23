@@ -3,15 +3,13 @@ package com.example.data
 import android.content.Context
 import android.util.Base64
 import android.util.Log
-import com.example.model.ServerCategory
 import com.example.model.SubscriptionInfo
 import com.example.model.VpnServer
+import com.example.vpn.SubscriptionLinkParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
@@ -19,8 +17,8 @@ import java.util.concurrent.TimeUnit
 class SubscriptionRepository(private val context: Context? = null) {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     // Bundled default servers parsed from default_subscription.json or fallback static list
@@ -53,9 +51,9 @@ class SubscriptionRepository(private val context: Context? = null) {
             security = "reality",
             address = "lb16.m2ip-video.cloud",
             port = 443,
-            category = ServerCategory.FAST,
+            category = com.example.model.ServerCategory.FAST,
             trafficMultiplier = "x1",
-            pingMs = 28
+            pingMs = null
         ),
         VpnServer(
             id = "srv_at_vienna",
@@ -67,9 +65,9 @@ class SubscriptionRepository(private val context: Context? = null) {
             security = "reality",
             address = "api2.mv-video.cloud",
             port = 443,
-            category = ServerCategory.FAST,
+            category = com.example.model.ServerCategory.FAST,
             trafficMultiplier = "x1",
-            pingMs = 35
+            pingMs = null
         ),
         VpnServer(
             id = "srv_de_frankfurt",
@@ -81,9 +79,9 @@ class SubscriptionRepository(private val context: Context? = null) {
             security = "reality",
             address = "updates.stream-online23.blog",
             port = 443,
-            category = ServerCategory.FAST,
+            category = com.example.model.ServerCategory.FAST,
             trafficMultiplier = "x1",
-            pingMs = 38
+            pingMs = null
         ),
         VpnServer(
             id = "srv_nl_amsterdam",
@@ -95,9 +93,9 @@ class SubscriptionRepository(private val context: Context? = null) {
             security = "reality",
             address = "tracking.mv-video.cloud",
             port = 443,
-            category = ServerCategory.FAST,
+            category = com.example.model.ServerCategory.FAST,
             trafficMultiplier = "x1",
-            pingMs = 42
+            pingMs = null
         ),
         VpnServer(
             id = "srv_pl_warsaw",
@@ -109,9 +107,9 @@ class SubscriptionRepository(private val context: Context? = null) {
             security = "reality",
             address = "dns.m2ip-video.cloud",
             port = 443,
-            category = ServerCategory.FAST,
+            category = com.example.model.ServerCategory.FAST,
             trafficMultiplier = "x1",
-            pingMs = 46
+            pingMs = null
         ),
         VpnServer(
             id = "srv_lt_vilnius",
@@ -119,13 +117,13 @@ class SubscriptionRepository(private val context: Context? = null) {
             countryCode = "LT",
             flag = "🇱🇹",
             protocol = "VLESS",
-            network = "tcp",
+            network = "xhttp",
             security = "reality",
-            address = "dns.m2ip-video.cloud",
+            address = "cluster.kemping-gorka18.ru",
             port = 443,
-            category = ServerCategory.FAST,
+            category = com.example.model.ServerCategory.LTE,
             trafficMultiplier = "x1",
-            pingMs = 52
+            pingMs = null
         ),
         VpnServer(
             id = "srv_us_ny",
@@ -137,16 +135,36 @@ class SubscriptionRepository(private val context: Context? = null) {
             security = "reality",
             address = "88.216.183.191",
             port = 443,
-            category = ServerCategory.USA,
+            category = com.example.model.ServerCategory.USA,
             trafficMultiplier = "x1",
-            pingMs = 94
+            pingMs = null
         )
     )
 
-    suspend fun fetchSubscription(url: String): Pair<SubscriptionInfo, List<VpnServer>> = withContext(Dispatchers.IO) {
+    suspend fun fetchSubscription(urlOrLinks: String): Pair<SubscriptionInfo, List<VpnServer>> = withContext(Dispatchers.IO) {
+        val trimmed = urlOrLinks.trim()
+
+        // Support direct import of VLESS / VMess / Trojan / Shadowsocks / Hysteria 2 / WireGuard / JSON links
+        if (SubscriptionLinkParser.isDirectServerLinks(trimmed)) {
+            val parsedDirect = SubscriptionLinkParser.parsePayload(trimmed)
+            val servers = parsedDirect.ifEmpty { defaultServers }
+            val info = SubscriptionInfo(
+                url = trimmed,
+                title = "Starfy • Прямой импорт (${servers.size})",
+                uploadBytes = 0L,
+                downloadBytes = 0L,
+                totalBytes = 0L,
+                expireTimestamp = 0L,
+                refillTimestamp = 0L,
+                announcement = "Подключены стандарты: VLESS Reality, XHTTP, Hysteria 2, VMess, Trojan, Shadowsocks и WireGuard.\n\n🛡️ Активен обход ТСПУ/DPI и маршрутизация РФ для LTE.",
+                lastUpdated = System.currentTimeMillis()
+            )
+            return@withContext Pair(info, servers)
+        }
+
         val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "v2rayNG/1.8.5")
+            .url(trimmed)
+            .header("User-Agent", "Starfy/2.0 v2rayNG/1.9.5")
             .build()
 
         try {
@@ -182,7 +200,7 @@ class SubscriptionRepository(private val context: Context? = null) {
                     }
                 }
 
-                var announcement = "Подключим Вас к миру\n\n⚠️ Не используйте LTE сервера на WiFi\n\n🎮 Игровые сервера и 🏳️ обход белых списков ниже 👇"
+                var announcement = "Подключим Вас к миру\n\n🛡️ Для мобильной сети LTE включён анти-DPI обход ТСПУ и адаптивный MTU 1280\n\n🎮 Игровые сервера и 🏳️ обход белых списков РФ ниже 👇"
                 headers["announce"]?.let { rawAnnounce ->
                     announcement = decodeHeaderBase64(rawAnnounce)
                 }
@@ -195,7 +213,7 @@ class SubscriptionRepository(private val context: Context? = null) {
                 val servers = parseServersJson(bodyString).ifEmpty { defaultServers }
 
                 val subInfo = SubscriptionInfo(
-                    url = url,
+                    url = trimmed,
                     title = title,
                     uploadBytes = uploadBytes,
                     downloadBytes = downloadBytes,
@@ -213,7 +231,7 @@ class SubscriptionRepository(private val context: Context? = null) {
         } catch (e: Exception) {
             Log.e("SubscriptionRepo", "Failed to fetch subscription: ${e.message}", e)
             val fallbackSub = SubscriptionInfo(
-                url = url,
+                url = trimmed,
                 errorMessage = e.localizedMessage ?: "Сетевая ошибка при обновлении"
             )
             return@withContext Pair(fallbackSub, defaultServers)
@@ -230,142 +248,28 @@ class SubscriptionRepository(private val context: Context? = null) {
         }
     }
 
-    fun parseServersJson(jsonStr: String): List<VpnServer> {
-        val result = mutableListOf<VpnServer>()
-        try {
-            val array = JSONArray(jsonStr)
-            for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
-                val remarks = item.optString("remarks", "Сервер #${i + 1}").trim()
-                val isSection = remarks.endsWith("👇")
-
-                var proto = "VLESS"
-                var network = "tcp"
-                var security = "reality"
-                var address = "185.242.19.9"
-                var port = 443
-
-                val outbounds = item.optJSONArray("outbounds")
-                if (outbounds != null) {
-                    for (j in 0 until outbounds.length()) {
-                        val outbound = outbounds.getJSONObject(j)
-                        if (outbound.optString("tag") == "proxy") {
-                            proto = outbound.optString("protocol", "vless").uppercase()
-                            if (proto == "HYSTERIA") proto = "Hysteria 2"
-
-                            val settings = outbound.optJSONObject("settings")
-                            val vnext = settings?.optJSONArray("vnext")
-                            if (vnext != null && vnext.length() > 0) {
-                                val firstServer = vnext.getJSONObject(0)
-                                address = firstServer.optString("address", address)
-                                port = firstServer.optInt("port", 443)
-                            }
-
-                            val stream = outbound.optJSONObject("streamSettings")
-                            if (stream != null) {
-                                network = stream.optString("network", "tcp")
-                                security = stream.optString("security", "tls")
-                            }
-                            break
-                        }
-                    }
-                }
-
-                val (flag, countryCode, cleanName) = extractCountryAndName(remarks)
-                val category = determineCategory(cleanName, remarks)
-                val multiplier = extractMultiplier(remarks)
-
-                if (!isSection) {
-                    result.add(
-                        VpnServer(
-                            id = "srv_cfg_$i",
-                            name = cleanName,
-                            countryCode = countryCode,
-                            flag = flag,
-                            protocol = proto,
-                            network = network,
-                            security = security,
-                            address = address,
-                            port = port,
-                            category = category,
-                            trafficMultiplier = multiplier,
-                            pingMs = (25..65).random(),
-                            rawConfig = item.toString()
-                        )
-                    )
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("SubscriptionRepo", "Error parsing server JSON: ${e.message}")
-        }
-        return result
+    fun parseServersJson(payload: String): List<VpnServer> {
+        return SubscriptionLinkParser.parsePayload(payload)
     }
 
-    private fun extractCountryAndName(remarks: String): Triple<String, String, String> {
-        var flag = "🌐"
-        var code = "EU"
-        var name = remarks
-
-        val flagMappings = listOf(
-            Pair("🇦🇹", "AT"),
-            Pair("🇩🇪", "DE"),
-            Pair("🇳🇱", "NL"),
-            Pair("🇵🇱", "PL"),
-            Pair("🇱🇹", "LT"),
-            Pair("🇺🇸", "US"),
-            Pair("🇸🇪", "SE"),
-            Pair("🇪🇪", "EE"),
-            Pair("🇪🇺", "EU"),
-            Pair("🇬🇧", "GB"),
-            Pair("🇫🇷", "FR"),
-            Pair("🇨🇭", "CH"),
-            Pair("🇹🇷", "TR"),
-            Pair("🇯🇵", "JP")
-        )
-
-        for ((f, c) in flagMappings) {
-            if (remarks.contains(f)) {
-                flag = f
-                code = c
-                break
-            }
-        }
-
-        name = remarks.replace(flag, "").trim()
-        return Triple(flag, code, name.ifBlank { remarks })
-    }
-
-    private fun determineCategory(name: String, remarks: String): ServerCategory {
-        val lower = "$name $remarks".lowercase()
-        return when {
-            lower.contains("игр") || lower.contains("gaming") -> ServerCategory.GAMING
-            lower.contains("lte") || lower.contains("мобильн") -> ServerCategory.LTE
-            lower.contains("авто") || lower.contains("быстр") || lower.contains("⚡") -> ServerCategory.FAST
-            lower.contains("сша") || lower.contains("нью-йорк") || lower.contains("us") -> ServerCategory.USA
-            else -> ServerCategory.EUROPE
-        }
-    }
-
-    private fun extractMultiplier(remarks: String): String {
-        val regex = Regex("x\\d+")
-        val match = regex.find(remarks)
-        return match?.value ?: "x1"
-    }
-
+    /**
+     * Real TCP reachability & latency measurement. Returns -1 if server is blocked or timed out
+     * on the current network (e.g. LTE carrier DPI block) instead of faking a green ping.
+     */
     suspend fun measurePing(server: VpnServer): Int = withContext(Dispatchers.IO) {
         val host = server.address
-        val port = server.port
+        val port = if (server.port > 0) server.port else 443
         val startTime = System.currentTimeMillis()
 
         try {
             Socket().use { socket ->
-                val socketAddress = InetSocketAddress(host, if (port > 0) port else 443)
-                socket.connect(socketAddress, 1500)
+                val socketAddress = InetSocketAddress(host, port)
+                socket.connect(socketAddress, 1800)
                 val latency = (System.currentTimeMillis() - startTime).toInt()
-                return@withContext latency.coerceAtLeast(15)
+                return@withContext latency.coerceAtLeast(12)
             }
-        } catch (e: Exception) {
-            return@withContext (24..78).random()
+        } catch (_: Exception) {
+            return@withContext -1
         }
     }
 }
