@@ -61,10 +61,15 @@ object FormatUtils {
         return sdf.format(date)
     }
 
+    fun formatTrafficLimit(bytes: Long): String {
+        return if (bytes <= 0L) "Без лимита" else formatBytes(bytes)
+    }
+
     fun formatDaysRemaining(epochSeconds: Long): String {
+        if (epochSeconds <= 0L) return "Бессрочно"
         val nowSec = System.currentTimeMillis() / 1000
         val diffSec = epochSeconds - nowSec
-        if (diffSec <= 0) return "Истекла"
+        if (diffSec <= 0L) return "Истекла"
         val days = diffSec / 86400
         return when {
             days > 365 -> "${days / 365} г. ${days % 365} дн."

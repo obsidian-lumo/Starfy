@@ -13,36 +13,43 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -56,26 +63,29 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -98,6 +108,8 @@ import com.example.ui.util.FormatUtils
 import com.example.ui.util.cosmicCardColor
 import com.example.ui.util.cosmicElevatedSurfaceColor
 import com.example.ui.util.rememberSmoothLazyListState
+import com.example.ui.util.starfyIsGlassStyle
+import kotlinx.coroutines.launch
 
 enum class NavDestination(
     val title: String,
@@ -129,7 +141,8 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 dynamicColor = settings.dynamicColor,
                 amoledMode = settings.amoledMode,
-                cornerStyle = settings.cornerStyle
+                cornerStyle = settings.cornerStyle,
+                uiStyle = settings.uiStyle
             ) {
                 StarfyApp(
                     viewModel = vpnViewModel,
@@ -206,8 +219,27 @@ fun StarfyApp(
     quickToggleTrigger: Int = 0
 ) {
     val context = LocalContext.current
-    var currentDestination by remember { mutableStateOf(NavDestination.HOME) }
     val settings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
+
+    val destinations = NavDestination.entries
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { destinations.size }
+    )
+
+    val navigateTo: (NavDestination) -> Unit = remember(pagerState, coroutineScope) {
+        { destination ->
+            if (pagerState.currentPage != destination.ordinal) {
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(
+                        page = destination.ordinal,
+                        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        }
+    }
 
     val systemInDark = isSystemInDarkTheme()
     val isDarkActive = when (settings.themeMode) {
@@ -242,14 +274,14 @@ fun StarfyApp(
         }
     }
 
-    val initiateVpnToggle = remember(viewModel, context) {
+    val initiateVpnToggle = remember(viewModel, context, navigateTo) {
         {
             val subConfigured = viewModel.subscriptionInfo.value.isConfigured
             val server = viewModel.selectedServer.value
             val connState = viewModel.connectionState.value
             if (!subConfigured || server == null) {
                 Toast.makeText(context, context.getString(R.string.quick_toggle_add_sub_first), Toast.LENGTH_SHORT).show()
-                currentDestination = NavDestination.SUBSCRIPTION
+                navigateTo(NavDestination.SUBSCRIPTION)
             } else if (connState == ConnectionState.CONNECTED) {
                 viewModel.toggleVpn(context)
             } else {
@@ -265,14 +297,14 @@ fun StarfyApp(
 
     LaunchedEffect(quickToggleTrigger) {
         if (quickToggleTrigger > 0) {
-            currentDestination = NavDestination.HOME
+            pagerState.scrollToPage(NavDestination.HOME.ordinal)
             initiateVpnToggle()
         }
     }
 
-    if (currentDestination != NavDestination.HOME) {
+    if (pagerState.currentPage != NavDestination.HOME.ordinal) {
         BackHandler {
-            currentDestination = NavDestination.HOME
+            navigateTo(NavDestination.HOME)
         }
     }
 
@@ -294,40 +326,29 @@ fun StarfyApp(
             },
             bottomBar = {
                 StarfyBottomBar(
-                    currentDestination = currentDestination,
-                    onSelectDestination = { currentDestination = it }
+                    currentDestination = destinations[pagerState.currentPage],
+                    onSelectDestination = navigateTo
                 )
             }
         ) { innerPadding ->
-            AnimatedContent(
-                targetState = currentDestination,
-                transitionSpec = {
-                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                    (slideInHorizontally(
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> (fullWidth * 0.04f * direction).toInt() }
-                    ) + fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)))
-                        .togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> (-fullWidth * 0.04f * direction).toInt() }
-                            ) + fadeOut(animationSpec = tween(durationMillis = 150))
-                        )
-                        .using(SizeTransform(clip = false))
-                },
-                label = "starfy_tab_transition",
+            // Pre-keep all 4 lightweight pages composed -> 0ms tab clicks + native silky swipe
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 3,
+                key = { page -> destinations[page].name },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-            ) { destination ->
-                when (destination) {
+            ) { page ->
+                when (destinations[page]) {
                     NavDestination.HOME -> {
                         HomeScreen(
                             viewModel = viewModel,
-                            onNavigateToServers = { currentDestination = NavDestination.SERVERS },
-                            onNavigateToSubscription = { currentDestination = NavDestination.SUBSCRIPTION },
+                            onNavigateToServers = { navigateTo(NavDestination.SERVERS) },
+                            onNavigateToSubscription = { navigateTo(NavDestination.SUBSCRIPTION) },
                             onToggleConnection = initiateVpnToggle,
-                            listState = homeListState
+                            listState = homeListState,
+                            isPageVisible = pagerState.currentPage == NavDestination.HOME.ordinal
                         )
                     }
                     NavDestination.SERVERS -> {
@@ -359,80 +380,110 @@ fun StarfyApp(
 private fun StarfyTopBar(viewModel: VpnViewModel) {
     val subscriptionInfo by viewModel.subscriptionInfo.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshingSub.collectAsStateWithLifecycle()
+    val isGlass = starfyIsGlassStyle()
     val badgeShape = remember { RoundedCornerShape(12.dp) }
     val badgeBg = cosmicCardColor(0.75f)
     val topBarBg = cosmicElevatedSurfaceColor(0.92f)
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
-    CenterAlignedTopAppBar(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StarfyLogoBadge(size = 34.dp)
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Starfy",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                )
-            }
-        },
-        actions = {
-            AnimatedVisibility(
-                visible = subscriptionInfo.isConfigured,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = tween(180)),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.92f, animationSpec = tween(140))
-            ) {
+    Column {
+        CenterAlignedTopAppBar(
+            title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    StarfyLogoBadge(size = 34.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "✦ ${FormatUtils.formatBytes(subscriptionInfo.remainingBytes)} ост.",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .clip(badgeShape)
-                            .background(badgeBg)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                        text = "Starfy",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
                     )
+                }
+            },
+            actions = {
+                AnimatedVisibility(
+                    visible = subscriptionInfo.isConfigured,
+                    enter = fadeIn(tween(320, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.92f, animationSpec = tween(320, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                        scaleOut(targetScale = 0.92f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "✦ ${FormatUtils.formatBytes(subscriptionInfo.remainingBytes)} ост.",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(badgeShape)
+                                .background(badgeBg)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
 
-                    IconButton(
-                        onClick = { viewModel.refreshSubscription() },
-                        enabled = !isRefreshing,
-                        modifier = Modifier.testTag("refresh_action_button")
-                    ) {
-                        if (isRefreshing) {
-                            val spinTransition = rememberInfiniteTransition(label = "top_refresh_spin")
-                            val spinState = spinTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 360f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(850, easing = LinearEasing)
-                                ),
-                                label = "top_refresh_deg"
-                            )
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Обновление подписки",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.graphicsLayer {
-                                    rotationZ = spinState.value
-                                }
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Обновить подписку",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                        IconButton(
+                            onClick = { viewModel.refreshSubscription() },
+                            enabled = !isRefreshing,
+                            modifier = Modifier.testTag("refresh_action_button")
+                        ) {
+                            if (isRefreshing) {
+                                val spinTransition = rememberInfiniteTransition(label = "top_refresh_spin")
+                                val spinState = spinTransition.animateFloat(
+                                    initialValue = 0f,
+                                    targetValue = 360f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1300, easing = LinearEasing)
+                                    ),
+                                    label = "top_refresh_deg"
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Обновление подписки",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.graphicsLayer {
+                                        rotationZ = spinState.value
+                                    }
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Обновить подписку",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }
-            }
-        },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-            containerColor = topBarBg
+            },
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                containerColor = topBarBg
+            )
         )
-    )
+        if (isGlass) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = if (isLight) {
+                                listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.92f),
+                                    Color.Transparent
+                                )
+                            } else {
+                                listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                )
+                            }
+                        )
+                    )
+            )
+        }
+    }
 }
 
 @Composable
@@ -440,53 +491,222 @@ private fun StarfyBottomBar(
     currentDestination: NavDestination,
     onSelectDestination: (NavDestination) -> Unit
 ) {
-    val navBg = cosmicElevatedSurfaceColor(0.95f)
-    NavigationBar(
-        containerColor = navBg,
-        tonalElevation = 0.dp,
+    val isGlass = starfyIsGlassStyle()
+    val dockShape = remember { RoundedCornerShape(32.dp) }
+    val itemPillShape = remember { RoundedCornerShape(26.dp) }
+    val dockBg = cosmicElevatedSurfaceColor(0.95f)
+    val primary = MaterialTheme.colorScheme.primary
+    val bg = MaterialTheme.colorScheme.background
+    val isLight = bg.luminance() > 0.5f
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    val destinations = NavDestination.entries
+
+    val dockBorderBrush = remember(isGlass, isLight, outline, primary) {
+        if (isGlass) {
+            if (isLight) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.98f),
+                        Color.White.copy(alpha = 0.45f),
+                        primary.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.90f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.50f),
+                        Color.White.copy(alpha = 0.10f),
+                        primary.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.28f)
+                    )
+                )
+            }
+        } else {
+            Brush.verticalGradient(colors = listOf(outline.copy(alpha = 0.85f), outline.copy(alpha = 0.55f)))
+        }
+    }
+
+    val glassSheenBrush = remember(isGlass, isLight, primary) {
+        if (isGlass) {
+            Brush.linearGradient(
+                colors = if (isLight) {
+                    listOf(
+                        Color.White.copy(alpha = 0.58f),
+                        Color.White.copy(alpha = 0.14f),
+                        primary.copy(alpha = 0.05f),
+                        Color.White.copy(alpha = 0.30f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.03f),
+                        primary.copy(alpha = 0.06f),
+                        Color.White.copy(alpha = 0.10f)
+                    )
+                }
+            )
+        } else null
+    }
+
+    val lensFillBrush = remember(isGlass, isLight, primary) {
+        if (isGlass) {
+            Brush.linearGradient(
+                colors = if (isLight) {
+                    listOf(
+                        Color.White.copy(alpha = 0.88f),
+                        primary.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.62f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.26f),
+                        primary.copy(alpha = 0.20f),
+                        Color.White.copy(alpha = 0.10f)
+                    )
+                }
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    primary.copy(alpha = 0.14f),
+                    primary.copy(alpha = 0.14f)
+                )
+            )
+        }
+    }
+
+    val lensBorderBrush = remember(isGlass, isLight, primary) {
+        if (isGlass) {
+            Brush.linearGradient(
+                colors = if (isLight) {
+                    listOf(
+                        Color.White,
+                        primary.copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.85f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.58f),
+                        primary.copy(alpha = 0.36f),
+                        Color.White.copy(alpha = 0.22f)
+                    )
+                }
+            )
+        } else null
+    }
+
+    Box(
         modifier = Modifier
+            .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .testTag("bottom_nav_bar")
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("bottom_nav_bar"),
+        contentAlignment = Alignment.Center
     ) {
-        NavDestination.entries.forEach { destination ->
-            val isSelected = currentDestination == destination
-            val iconScaleState = animateFloatAsState(
-                targetValue = if (isSelected) 1.12f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "nav_icon_scale_${destination.name}"
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .shadow(
+                    elevation = if (isGlass) 18.dp else 6.dp,
+                    shape = dockShape,
+                    ambientColor = Color.Black.copy(alpha = if (isLight) 0.18f else 0.42f),
+                    spotColor = Color.Black.copy(alpha = if (isLight) 0.18f else 0.42f)
+                )
+                .clip(dockShape)
+                .background(dockBg, dockShape)
+                .then(if (glassSheenBrush != null) Modifier.background(glassSheenBrush, dockShape) else Modifier)
+                .border(if (isGlass) 1.25.dp else 1.dp, dockBorderBrush, dockShape)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            val itemWidth = maxWidth / destinations.size
+            val lensOffset by animateDpAsState(
+                targetValue = itemWidth * currentDestination.ordinal,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                label = "nav_lens_offset"
             )
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onSelectDestination(destination) },
-                icon = {
-                    Icon(
-                        imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = destination.title,
-                        modifier = Modifier.graphicsLayer {
-                            val s = iconScaleState.value
-                            scaleX = s
-                            scaleY = s
+
+            // Gliding Liquid Glass lens / Standard active indicator
+            Box(
+                modifier = Modifier
+                    .offset(x = lensOffset)
+                    .width(itemWidth)
+                    .fillMaxHeight()
+                    .then(
+                        if (isGlass) {
+                            Modifier.shadow(
+                                elevation = if (isLight) 6.dp else 4.dp,
+                                shape = itemPillShape,
+                                ambientColor = primary.copy(alpha = 0.28f),
+                                spotColor = primary.copy(alpha = 0.28f)
+                            )
+                        } else Modifier
+                    )
+                    .clip(itemPillShape)
+                    .background(lensFillBrush, itemPillShape)
+                    .then(
+                        if (lensBorderBrush != null) {
+                            Modifier.border(1.dp, lensBorderBrush, itemPillShape)
+                        } else Modifier
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                destinations.forEach { destination ->
+                    val isSelected = currentDestination == destination
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val targetContentTint = if (isSelected) {
+                        primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val contentTint by animateColorAsState(
+                        targetValue = targetContentTint,
+                        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                        label = "nav_tint_${destination.name}"
+                    )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(itemPillShape)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(color = primary),
+                                onClick = { onSelectDestination(destination) }
+                            )
+                            .testTag(destination.testTag)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
+                                contentDescription = destination.title,
+                                tint = contentTint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = destination.title,
+                                fontSize = 10.5.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = contentTint
+                            )
                         }
-                    )
-                },
-                label = {
-                    Text(
-                        text = destination.title,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.testTag(destination.testTag)
-            )
+                    }
+                }
+            }
         }
     }
 }

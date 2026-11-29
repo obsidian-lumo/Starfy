@@ -215,6 +215,17 @@ class StarfyVpnService : VpnService() {
             StarfyTileService.requestSync(applicationContext)
 
             try {
+                try {
+                    coreController?.stopLoop()
+                } catch (_: Exception) {
+                }
+                coreController = null
+                try {
+                    vpnInterface?.close()
+                } catch (_: Exception) {
+                }
+                vpnInterface = null
+
                 val hasGeoFiles = initCoreAssets()
                 val settings = VpnBypassEngine.readSettings(applicationContext)
                 val resolvedMtu = VpnBypassEngine.resolveMtu(applicationContext, settings)
@@ -224,14 +235,15 @@ class StarfyVpnService : VpnService() {
                     .setMtu(resolvedMtu)
                     .addAddress("26.26.26.1", 24)
                     .addRoute("0.0.0.0", 0)
+                    // Always capture IPv6 inside TUN so dual-stack LTE/Wi-Fi cannot leak Telegram DC
+                    // or browser IPv6 packets directly to throttled ISP networks outside the tunnel.
+                    .addAddress("fd00::1", 126)
+                    .addRoute("::", 0)
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("8.8.8.8")
 
                 if (settings.ipv6Enabled) {
-                    builder
-                        .addAddress("fd00::1", 126)
-                        .addRoute("::", 0)
-                        .addDnsServer("2606:4700:4700::1111")
+                    builder.addDnsServer("2606:4700:4700::1111")
                 }
 
                 if (!settings.killSwitch) {

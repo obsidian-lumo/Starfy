@@ -30,14 +30,14 @@ val StatusConnectingContainer = Color(0xFF78350F)
 val StatusDisconnected = Color(0xFF64748B) // Slate
 val StatusError = Color(0xFFEF4444)
 
-// Celestial Light Theme Surfaces
-val LightSurface = Color(0xFFF8FAFF)
-val LightSurfaceVariant = Color(0xFFE2E8F5)
-val LightBackground = Color(0xFFF0F4FC)
-val LightOnBackground = Color(0xFF0B1124)
-val LightOnSurface = Color(0xFF0B1124)
-val LightOnSurfaceVariant = Color(0xFF475575)
-val LightOutline = Color(0xFFCBD5E8)
+// Crisp White Light Theme Surfaces
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceVariant = Color(0xFFF1F3F7)
+val LightBackground = Color(0xFFFAFAFC)
+val LightOnBackground = Color(0xFF0A0D14)
+val LightOnSurface = Color(0xFF0A0D14)
+val LightOnSurfaceVariant = Color(0xFF556070)
+val LightOutline = Color(0xFFDCE1EA)
 
 enum class AppThemeColor(
     val title: String,
@@ -87,9 +87,9 @@ enum class AppThemeColor(
 }
 
 enum class ThemeMode(val title: String) {
-    DARK("Тёмная"),
+    SYSTEM("Системная"),
     LIGHT("Светлая"),
-    SYSTEM("Системная")
+    DARK("Тёмная")
 }
 
 enum class CornerStyle(val title: String, val radiusDp: Int) {
@@ -101,4 +101,9 @@ enum class CornerStyle(val title: String, val radiusDp: Int) {
 enum class SpeedUnit(val title: String) {
     BYTES("МБ/с (Байты)"),
     BITS("Мбит/с (Биты)")
+}
+
+enum class UiStyle(val title: String) {
+    STANDARD("Стандартная"),
+    LIQUID_GLASS("Liquid Glass (iOS)")
 }

@@ -207,7 +207,8 @@ object VpnBypassEngine {
     )
 
     // Explicit Telegram IPv4/IPv6 DC ranges & domains: always routed through VPN proxy, never bypassed
-    val TELEGRAM_CIDRS = listOf(
+    val TELEGRAM_IPV4_CIDRS = listOf(
+        "5.28.192.0/18",
         "91.105.192.0/23",
         "91.108.4.0/22",
         "91.108.8.0/22",
@@ -216,8 +217,12 @@ object VpnBypassEngine {
         "91.108.20.0/22",
         "91.108.56.0/22",
         "95.161.64.0/20",
+        "109.239.140.0/24",
         "149.154.160.0/20",
-        "185.76.151.0/24",
+        "185.76.151.0/24"
+    )
+
+    val TELEGRAM_IPV6_CIDRS = listOf(
         "2001:67c:4e8::/48",
         "2001:b28:f23c::/48",
         "2001:b28:f23d::/48",
@@ -225,12 +230,15 @@ object VpnBypassEngine {
         "2a0a:f280::/32"
     )
 
+    val TELEGRAM_CIDRS = TELEGRAM_IPV4_CIDRS + TELEGRAM_IPV6_CIDRS
+
     val TELEGRAM_DOMAINS = listOf(
         "domain:telegram.org",
         "domain:t.me",
         "domain:telegram.me",
         "domain:telegra.ph",
         "domain:tdesktop.com",
+        "domain:updates.tdesktop.com",
         "domain:telesco.pe",
         "domain:tg.dev",
         "domain:tx.me",
@@ -238,7 +246,9 @@ object VpnBypassEngine {
         "domain:cdn-telegram.org",
         "domain:telegram-cdn.org",
         "domain:stel.com",
-        "domain:ton.org"
+        "domain:ton.org",
+        "domain:contest.com",
+        "domain:graph.org"
     )
 
     val ADBLOCK_DOMAINS = listOf(
@@ -393,15 +403,47 @@ object VpnBypassEngine {
                     put("tls")
                     put("quic")
                 })
-                put("routeOnly", false)
+                // Preserve literal destination IPs (critical for Telegram MTProto/obfuscated2 DCs)
+                // while still evaluating domain routing rules from sniffed SNI/Host.
+                put("routeOnly", true)
             })
         }
         newInbounds.put(tunInbound)
+        var hasHttp10809 = false
+        var hasSocks10808 = false
         for (i in 0 until existingInbounds.length()) {
             val ib = existingInbounds.getJSONObject(i)
-            if (ib.optString("tag") != "tun-in") {
+            val ibTag = ib.optString("tag")
+            if (ibTag != "tun-in") {
+                val port = ib.optInt("port", -1)
+                val proto = ib.optString("protocol").lowercase()
+                if (port == 10809 || proto == "http") hasHttp10809 = true
+                if (port == 10808 || proto == "socks") hasSocks10808 = true
                 newInbounds.put(ib)
             }
+        }
+        if (!hasSocks10808) {
+            newInbounds.put(JSONObject().apply {
+                put("tag", "socks-internal")
+                put("port", 10808)
+                put("listen", "127.0.0.1")
+                put("protocol", "socks")
+                put("settings", JSONObject().apply {
+                    put("udp", true)
+                    put("auth", "noauth")
+                })
+            })
+        }
+        if (!hasHttp10809) {
+            newInbounds.put(JSONObject().apply {
+                put("tag", "http-internal")
+                put("port", 10809)
+                put("listen", "127.0.0.1")
+                put("protocol", "http")
+                put("settings", JSONObject().apply {
+                    put("allowTransparent", false)
+                })
+            })
         }
         root.put("inbounds", newInbounds)
 
@@ -470,7 +512,9 @@ object VpnBypassEngine {
         }
         root.put("outbounds", newOutbounds)
 
-        // 3. Routing rules with comprehensive Russian bypasses & LTE QUIC fix
+        val proxyHosts = extractProxyHostnames(existingOutbounds)
+
+        // 3. Routing rules with Telegram-first protection, IPv6 safety, Russian bypasses & LTE QUIC fix
         val routing = root.optJSONObject("routing") ?: JSONObject()
         routing.remove("balancers")
         routing.put("domainMatcher", "hybrid")
@@ -487,6 +531,21 @@ object VpnBypassEngine {
             put("outboundTag", "dns-out")
         })
 
+        // Rule A2: Xray internal DNS module routing (Russian/bootstrap DNS direct, DoH over proxy)
+        newRules.put(JSONObject().apply {
+            put("type", "field")
+            put("ruleTag", "dns-module-direct")
+            put("inboundTag", JSONArray().apply { put("dns-module") })
+            put("ip", JSONArray(listOf("77.88.8.8", "77.88.8.1")))
+            put("outboundTag", "direct")
+        })
+        newRules.put(JSONObject().apply {
+            put("type", "field")
+            put("ruleTag", "dns-module-proxy")
+            put("inboundTag", JSONArray().apply { put("dns-module") })
+            put("outboundTag", primaryProxyTag)
+        })
+
         // Rule B: Block BitTorrent
         newRules.put(JSONObject().apply {
             put("type", "field")
@@ -495,24 +554,39 @@ object VpnBypassEngine {
             put("outboundTag", "block")
         })
 
-        // Rule C: LTE QUIC UDP/443 block (forces browsers & apps off throttled QUIC onto TLS)
-        if (settings.blockQuic) {
-            newRules.put(JSONObject().apply {
-                put("type", "field")
-                put("ruleTag", "block-quic-lte")
-                put("network", "udp")
-                put("port", "443")
-                put("outboundTag", "block")
-            })
-        }
-
-        // Rule D: Private LAN & Mobile CGNAT (100.64.0.0/10) direct
+        // Rule C: Private LAN & Mobile CGNAT (100.64.0.0/10) direct
         newRules.put(JSONObject().apply {
             put("type", "field")
             put("ruleTag", "direct-private-cgnat")
             put("ip", JSONArray(PRIVATE_AND_CGNAT_CIDRS))
             put("outboundTag", "direct")
         })
+
+        // Rule D: Force all Telegram domains and DC IP ranges strictly through the VPN proxy
+        // Must sit ABOVE block-quic-lte and direct-ru-* so Telegram TCP & UDP calls are never blocked/bypassed.
+        newRules.put(JSONObject().apply {
+            put("type", "field")
+            put("ruleTag", "proxy-telegram-domains")
+            put("domain", JSONArray(TELEGRAM_DOMAINS))
+            put("outboundTag", primaryProxyTag)
+        })
+        newRules.put(JSONObject().apply {
+            put("type", "field")
+            put("ruleTag", "proxy-telegram-cidrs")
+            put("ip", JSONArray(if (settings.ipv6Enabled) TELEGRAM_CIDRS else TELEGRAM_IPV4_CIDRS))
+            put("outboundTag", primaryProxyTag)
+        })
+
+        // Rule D2: When IPv6 routing in tunnel is disabled, fast-fail public IPv6 so Telegram & apps
+        // switch immediately to IPv4 over the proxy instead of timing out on unreachable IPv6 DC literals.
+        if (!settings.ipv6Enabled) {
+            newRules.put(JSONObject().apply {
+                put("type", "field")
+                put("ruleTag", "block-ipv6-disabled")
+                put("ip", JSONArray(listOf("2000::/3")))
+                put("outboundTag", "block")
+            })
+        }
 
         // Rule E: Push services direct for battery & reliable notifications
         newRules.put(JSONObject().apply {
@@ -527,21 +601,18 @@ object VpnBypassEngine {
             put("outboundTag", "direct")
         })
 
-        // Rule E2: Force all Telegram domains and DC IP ranges strictly through the VPN proxy
-        newRules.put(JSONObject().apply {
-            put("type", "field")
-            put("ruleTag", "proxy-telegram-domains")
-            put("domain", JSONArray(TELEGRAM_DOMAINS))
-            put("outboundTag", primaryProxyTag)
-        })
-        newRules.put(JSONObject().apply {
-            put("type", "field")
-            put("ruleTag", "proxy-telegram-cidrs")
-            put("ip", JSONArray(TELEGRAM_CIDRS))
-            put("outboundTag", primaryProxyTag)
-        })
+        // Rule F: LTE QUIC UDP/443 block for general traffic (after Telegram protection)
+        if (settings.blockQuic) {
+            newRules.put(JSONObject().apply {
+                put("type", "field")
+                put("ruleTag", "block-quic-lte")
+                put("network", "udp")
+                put("port", "443")
+                put("outboundTag", "block")
+            })
+        }
 
-        // Rule F: Ad & tracker blocking
+        // Rule G: Ad & tracker blocking
         if (settings.blockAds) {
             newRules.put(JSONObject().apply {
                 put("type", "field")
@@ -551,7 +622,7 @@ object VpnBypassEngine {
             })
         }
 
-        // Rule G: Russian Domains Bypass (130+ domains + .ru/.su/.рф)
+        // Rule H: Russian Domains Bypass (130+ domains + .ru/.su/.рф)
         if (settings.bypassRussianDomains) {
             newRules.put(JSONObject().apply {
                 put("type", "field")
@@ -561,7 +632,7 @@ object VpnBypassEngine {
             })
         }
 
-        // Rule H: Russian ISP / Bank / Gov IPv4 CIDRs Bypass
+        // Rule I: Russian ISP / Bank / Gov IPv4 CIDRs Bypass
         if (settings.bypassRussianIps) {
             newRules.put(JSONObject().apply {
                 put("type", "field")
@@ -616,8 +687,8 @@ object VpnBypassEngine {
         routing.put("rules", newRules)
         root.put("routing", routing)
 
-        // 4. DNS configured strictly from user's selected provider + optional RU split-DNS
-        root.put("dns", buildDnsConfig(settings))
+        // 4. DNS configured strictly from user's selected provider + direct proxy bootstrap + optional RU split-DNS
+        root.put("dns", buildDnsConfig(settings, proxyHosts))
 
         // 5. Enable Xray outbound stats & policy for real speed & traffic metering
         root.put("stats", JSONObject())
@@ -717,6 +788,10 @@ object VpnBypassEngine {
 
     private fun applyLteTransportTuning(outbound: JSONObject, settings: AppSettings) {
         val proto = outbound.optString("protocol").lowercase()
+        // Strip mux/xudpProxyUDP443 restrictions from TUN outbounds so long-lived concurrent
+        // MTProto TCP/UDP sockets in Telegram never drop or serialize behind mux stalls.
+        outbound.remove("mux")
+
         val stream = outbound.optJSONObject("streamSettings") ?: return
         val net = stream.optString("network", "tcp").lowercase()
         val security = stream.optString("security", "none").lowercase()
@@ -735,8 +810,8 @@ object VpnBypassEngine {
             // apply tlshello fragmentation to TLS-wrapped transports (WS/XHTTP/gRPC/Trojan), or to all in ULTRA.
             val shouldFragment = when (settings.dpiBypassMode) {
                 DpiBypassMode.OFF -> false
-                DpiBypassMode.BALANCED, DpiBypassMode.LTE_AGGRESSIVE -> security != "reality"
-                DpiBypassMode.ULTRA -> true
+                DpiBypassMode.BALANCED, DpiBypassMode.LTE_AGGRESSIVE -> security == "tls"
+                DpiBypassMode.ULTRA -> security == "tls" || security == "reality"
             }
             if (shouldFragment) {
                 sockopt.put("dialerProxy", "fragment-out")
@@ -758,7 +833,49 @@ object VpnBypassEngine {
         outbound.put("streamSettings", stream)
     }
 
-    private fun buildDnsConfig(settings: AppSettings): JSONObject {
+    private fun extractProxyHostnames(outbounds: JSONArray): List<String> {
+        val hosts = linkedSetOf<String>()
+        for (i in 0 until outbounds.length()) {
+            val ob = outbounds.optJSONObject(i) ?: continue
+            val proto = ob.optString("protocol").lowercase()
+            if (proto in setOf("freedom", "blackhole", "loopback", "dns")) continue
+            val settings = ob.optJSONObject("settings") ?: continue
+
+            fun maybeAddHost(raw: String) {
+                val h = raw.trim()
+                if (h.isNotBlank() && !isIpAddress(h)) {
+                    hosts.add("full:$h")
+                }
+            }
+
+            settings.optJSONArray("vnext")?.let { arr ->
+                for (j in 0 until arr.length()) {
+                    arr.optJSONObject(j)?.optString("address")?.let(::maybeAddHost)
+                }
+            }
+            settings.optJSONArray("servers")?.let { arr ->
+                for (j in 0 until arr.length()) {
+                    arr.optJSONObject(j)?.optString("address")?.let(::maybeAddHost)
+                }
+            }
+            settings.optString("address").takeIf { it.isNotBlank() }?.let(::maybeAddHost)
+            settings.optJSONArray("peers")?.let { arr ->
+                for (j in 0 until arr.length()) {
+                    arr.optJSONObject(j)?.optString("endpoint")
+                        ?.substringBeforeLast(":")
+                        ?.let(::maybeAddHost)
+                }
+            }
+        }
+        return hosts.toList()
+    }
+
+    private fun isIpAddress(host: String): Boolean {
+        val ipv4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+        return ipv4.matches(host) || host.contains(":")
+    }
+
+    private fun buildDnsConfig(settings: AppSettings, proxyHosts: List<String> = emptyList()): JSONObject {
         val provider = settings.dnsProvider.lowercase()
         val (primaryDoh, fallbackIp) = when {
             provider.contains("google") -> "https://dns.google/dns-query" to "8.8.8.8"
@@ -770,6 +887,22 @@ object VpnBypassEngine {
         }
 
         val servers = JSONArray()
+
+        if (proxyHosts.isNotEmpty()) {
+            servers.put(JSONObject().apply {
+                put("port", 53)
+                put("address", "77.88.8.8")
+                put("domains", JSONArray(proxyHosts))
+                put("skipFallback", false)
+            })
+            servers.put(JSONObject().apply {
+                put("port", 53)
+                put("address", "77.88.8.1")
+                put("domains", JSONArray(proxyHosts))
+                put("skipFallback", false)
+            })
+        }
+
         if (settings.bypassRussianDomains) {
             servers.put(JSONObject().apply {
                 put("port", 53)
@@ -781,7 +914,18 @@ object VpnBypassEngine {
         servers.put(primaryDoh)
         servers.put(fallbackIp)
 
+        // Pre-resolved bootstrap IPs for DoH endpoints so DoH itself never requires DNS resolution
+        val hosts = JSONObject().apply {
+            put("domain:dns.google", JSONArray(listOf("8.8.8.8", "8.8.4.4")))
+            put("domain:cloudflare-dns.com", JSONArray(listOf("1.1.1.1", "1.0.0.1")))
+            put("domain:dns.quad9.net", JSONArray(listOf("9.9.9.9", "149.112.112.112")))
+            put("domain:dns.adguard-dns.com", JSONArray(listOf("94.140.14.14", "94.140.15.15")))
+            put("domain:dns.comss.one", JSONArray(listOf("83.220.169.155", "212.109.195.93")))
+        }
+
         return JSONObject().apply {
+            put("tag", "dns-module")
+            put("hosts", hosts)
             put("servers", servers)
             put("disableCache", false)
             put("queryStrategy", if (settings.ipv6Enabled) "UseIP" else "UseIPv4")

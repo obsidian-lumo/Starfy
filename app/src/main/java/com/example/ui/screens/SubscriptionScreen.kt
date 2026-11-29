@@ -30,16 +30,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
@@ -90,6 +95,8 @@ import com.example.ui.util.cosmicCardColor
 import com.example.ui.util.cosmicElevatedSurfaceColor
 import com.example.ui.util.rememberSmoothFlingBehavior
 import com.example.ui.util.rememberSmoothLazyListState
+import com.example.ui.util.starfyGlassBorderStroke
+import com.example.ui.util.starfySurface
 
 @Composable
 fun SubscriptionScreen(
@@ -97,6 +104,7 @@ fun SubscriptionScreen(
     listState: LazyListState = rememberSmoothLazyListState(),
     modifier: Modifier = Modifier
 ) {
+    val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
     val subscriptionInfo by viewModel.subscriptionInfo.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshingSub.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -105,12 +113,14 @@ fun SubscriptionScreen(
     val heroCardBg = cosmicCardColor(0.64f)
 
     var showEditUrlDialog by remember { mutableStateOf(false) }
+    var showAddMoreDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var editedUrl by remember { mutableStateOf("") }
+    var addMoreInput by remember { mutableStateOf("") }
     var inputNewSubUrl by remember { mutableStateOf("") }
 
     // Hoist banner painter outside LazyColumn so scrolling never re-decodes the bitmap
-    val bannerPainter: Painter? = if (!subscriptionInfo.isConfigured) {
+    val bannerPainter: Painter? = if (subscriptions.isEmpty()) {
         painterResource(id = R.drawable.img_starfy_cosmos_banner)
     } else {
         null
@@ -126,12 +136,12 @@ fun SubscriptionScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (!subscriptionInfo.isConfigured && bannerPainter != null) {
+        if (subscriptions.isEmpty() && bannerPainter != null) {
             item(key = "add_sub_card", contentType = "add_sub") {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = heroCardBg),
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = starfyGlassBorderStroke() ?: androidx.compose.foundation.BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     ),
@@ -180,14 +190,14 @@ fun SubscriptionScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "Подключение подписки ✦",
+                                text = "Подключение подписок ✦",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Вставьте ссылку подписки Starfy или прямые ключи: VLESS Reality, XHTTP, Hysteria 2, VMess, Trojan, Shadowsocks (SS2022) или WireGuard",
+                                text = "Вставьте одну или несколько ссылок подписок (каждую с новой строки), либо прямые ключи: VLESS, XHTTP, Hysteria 2, VMess, Trojan, SS или WireGuard",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -198,8 +208,9 @@ fun SubscriptionScreen(
                             OutlinedTextField(
                                 value = inputNewSubUrl,
                                 onValueChange = { inputNewSubUrl = it },
-                                placeholder = { Text("https://... или vless:// / hy2://", fontSize = 13.sp) },
-                                singleLine = true,
+                                placeholder = { Text("https://...\nhttps://... или vless:// / hy2://", fontSize = 13.sp) },
+                                singleLine = false,
+                                maxLines = 4,
                                 trailingIcon = {
                                     IconButton(
                                         onClick = {
@@ -218,7 +229,9 @@ fun SubscriptionScreen(
                                     }
                                 },
                                 shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("subscription_input_field"),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                                     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
@@ -232,7 +245,8 @@ fun SubscriptionScreen(
                             Button(
                                 onClick = {
                                     if (inputNewSubUrl.isNotBlank()) {
-                                        viewModel.setSubscriptionUrl(inputNewSubUrl)
+                                        viewModel.addSubscriptions(inputNewSubUrl)
+                                        inputNewSubUrl = ""
                                     } else {
                                         Toast.makeText(context, "Введите ссылку на подписку", Toast.LENGTH_SHORT).show()
                                     }
@@ -254,7 +268,7 @@ fun SubscriptionScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Загрузка...")
                                 } else {
-                                    Text("✦ Подключить подписку", fontWeight = FontWeight.Bold)
+                                    Text("✦ Подключить подписки", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -262,12 +276,38 @@ fun SubscriptionScreen(
                 }
             }
         } else {
+            item(key = "subscriptions_switcher", contentType = "sub_switcher") {
+                SubscriptionsSwitcherCard(
+                    subscriptions = subscriptions,
+                    activeId = subscriptionInfo.id,
+                    isRefreshing = isRefreshing,
+                    cardBg = cardBg,
+                    onSelect = { viewModel.selectSubscription(it) },
+                    onAddMore = {
+                        addMoreInput = ""
+                        showAddMoreDialog = true
+                    },
+                    onRefreshAll = { viewModel.refreshAllSubscriptions() }
+                )
+            }
+
+            val subError = subscriptionInfo.errorMessage
+            if (!subError.isNullOrBlank()) {
+                item(key = "subscription_error_banner", contentType = "sub_error") {
+                    SubscriptionErrorCard(
+                        errorMessage = subError,
+                        isRefreshing = isRefreshing,
+                        onRetry = { viewModel.refreshSubscription(subscriptionInfo.id) }
+                    )
+                }
+            }
+
             item(key = "gauge_card", contentType = "gauge") {
                 SubscriptionGaugeCard(
                     subscriptionInfo = subscriptionInfo,
                     isRefreshing = isRefreshing,
                     cardBg = heroCardBg,
-                    onRefresh = { viewModel.refreshSubscription() }
+                    onRefresh = { viewModel.refreshSubscription(subscriptionInfo.id) }
                 )
             }
 
@@ -338,6 +378,73 @@ fun SubscriptionScreen(
         }
     }
 
+    if (showAddMoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddMoreDialog = false },
+            title = { Text("Добавить подписки") },
+            text = {
+                Column {
+                    Text(
+                        text = "Вставьте одну или сразу несколько ссылок подписок (каждую с новой строки) или ключи vless://, hy2://, trojan://, wireguard://:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = addMoreInput,
+                        onValueChange = { addMoreInput = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_more_subscriptions_input"),
+                        singleLine = false,
+                        maxLines = 5,
+                        placeholder = { Text("https://sub1...\nhttps://sub2...") },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val clip = clipboard.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+                                    if (clip.isNotBlank()) {
+                                        addMoreInput = clip.trim()
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Вставить",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (addMoreInput.isNotBlank()) {
+                            viewModel.addSubscriptions(addMoreInput)
+                            showAddMoreDialog = false
+                        } else {
+                            Toast.makeText(context, "Вставьте хотя бы одну ссылку", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Text("Добавить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddMoreDialog = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
     if (showEditUrlDialog) {
         AlertDialog(
             onDismissRequest = { showEditUrlDialog = false },
@@ -363,7 +470,7 @@ fun SubscriptionScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.setSubscriptionUrl(editedUrl)
+                        viewModel.updateActiveSubscriptionUrl(editedUrl)
                         showEditUrlDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -385,14 +492,14 @@ fun SubscriptionScreen(
     if (showDeleteConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Удалить подписку?") },
+            title = { Text("Удалить подписку «${subscriptionInfo.title}»?") },
             text = {
-                Text("Ссылка на подписку и сохранённые серверы будут удалены из приложения.")
+                Text("Эта подписка и её кэшированный список серверов будут удалены.")
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.removeSubscription()
+                        viewModel.removeSubscription(subscriptionInfo.id)
                         showDeleteConfirmDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -410,6 +517,154 @@ fun SubscriptionScreen(
 }
 
 @Composable
+private fun SubscriptionsSwitcherCard(
+    subscriptions: List<SubscriptionInfo>,
+    activeId: String,
+    isRefreshing: Boolean,
+    cardBg: Color,
+    onSelect: (String) -> Unit,
+    onAddMore: () -> Unit,
+    onRefreshAll: () -> Unit
+) {
+    val cardShape = MaterialTheme.shapes.large
+    val chipShape = remember { RoundedCornerShape(12.dp) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .starfySurface(shape = cardShape, backgroundColor = cardBg)
+            .padding(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Мои подписки (${subscriptions.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (subscriptions.size > 1) {
+                    IconButton(
+                        onClick = onRefreshAll,
+                        enabled = !isRefreshing,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("refresh_all_subscriptions_button")
+                    ) {
+                        RefreshSpinIcon(isRefreshing = isRefreshing)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), chipShape)
+                        .clickable(onClick = onAddMore)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("add_more_subscriptions_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Добавить подписки",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Добавить",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(
+                items = subscriptions,
+                key = { it.id }
+            ) { sub ->
+                val isSelected = sub.id == activeId
+                val itemBg = if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                }
+                val itemBorder = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+                val subtitleText = when {
+                    sub.isLoading -> "Обновление..."
+                    !sub.errorMessage.isNullOrBlank() -> "Ошибка"
+                    sub.totalBytes > 0L -> "Осталось ${FormatUtils.formatBytes(sub.remainingBytes)}"
+                    else -> "Подключена"
+                }
+
+                Column(
+                    modifier = Modifier
+                        .width(164.dp)
+                        .clip(chipShape)
+                        .background(itemBg, chipShape)
+                        .border(if (isSelected) 1.5.dp else 1.dp, itemBorder, chipShape)
+                        .clickable { onSelect(sub.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("sub_chip_${sub.id}")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Активная подписка",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = sub.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (sub.errorMessage != null) {
+                            MaterialTheme.colorScheme.error
+                        } else if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SubscriptionGaugeCard(
     subscriptionInfo: SubscriptionInfo,
     isRefreshing: Boolean,
@@ -419,15 +674,18 @@ private fun SubscriptionGaugeCard(
     val activePillShape = remember { RoundedCornerShape(12.dp) }
     val animatedRatio by animateFloatAsState(
         targetValue = subscriptionInfo.usageRatio,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing),
         label = "gauge_sweep_progress"
     )
 
+    val hasError = !subscriptionInfo.errorMessage.isNullOrBlank()
+    val hasLimit = subscriptionInfo.totalBytes > 0L
+
+    val cardShape = MaterialTheme.shapes.extraLarge
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(cardBg)
+            .starfySurface(shape = cardShape, backgroundColor = cardBg)
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -436,13 +694,18 @@ private fun SubscriptionGaugeCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 StarfyLogoBadge(size = 30.dp)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = subscriptionInfo.title,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -467,21 +730,25 @@ private fun SubscriptionGaugeCard(
                 color = MaterialTheme.colorScheme.surface
             )
             CircularProgressIndicator(
-                progress = { animatedRatio },
+                progress = { if (hasLimit) animatedRatio else 1f },
                 modifier = Modifier.fillMaxSize(),
                 strokeWidth = 14.dp,
                 strokeCap = StrokeCap.Round,
-                color = MaterialTheme.colorScheme.primary
+                color = if (hasError) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "${(animatedRatio * 100).toInt()}%",
+                    text = if (hasLimit) "${(animatedRatio * 100).toInt()}%" else "∞",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "израсходовано",
+                    text = if (hasLimit) "израсходовано" else "безлимит",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -490,26 +757,91 @@ private fun SubscriptionGaugeCard(
 
         Spacer(modifier = Modifier.height(20.dp))
 
+        val pillColor = when {
+            isRefreshing -> MaterialTheme.colorScheme.primary
+            hasError -> MaterialTheme.colorScheme.error
+            else -> StatusConnected
+        }
+        val pillText = when {
+            isRefreshing -> "Обновление…"
+            hasError -> "Ошибка обновления"
+            else -> "Подписка активна"
+        }
+        val pillIcon = if (hasError && !isRefreshing) Icons.Default.ErrorOutline else Icons.Default.Verified
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(activePillShape)
-                .background(StatusConnected.copy(alpha = 0.15f))
-                .border(1.dp, StatusConnected.copy(alpha = 0.4f), activePillShape)
+                .background(pillColor.copy(alpha = 0.15f))
+                .border(1.dp, pillColor.copy(alpha = 0.4f), activePillShape)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.Verified,
+                imageVector = pillIcon,
                 contentDescription = null,
-                tint = StatusConnected,
+                tint = pillColor,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Подписка активна",
+                text = pillText,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = StatusConnected
+                color = pillColor
             )
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionErrorCard(
+    errorMessage: String,
+    isRefreshing: Boolean,
+    onRetry: () -> Unit
+) {
+    val shape = MaterialTheme.shapes.large
+    val errorBg = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(errorBg, shape)
+            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f), shape)
+            .padding(14.dp)
+            .testTag("subscription_error_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.ErrorOutline,
+                contentDescription = "Ошибка подписки",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = onRetry,
+                enabled = !isRefreshing,
+                modifier = Modifier.testTag("subscription_retry_button")
+            ) {
+                Text(
+                    text = if (isRefreshing) "Обновление..." else "Повторить",
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }
@@ -522,7 +854,7 @@ private fun RefreshSpinIcon(isRefreshing: Boolean) {
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = LinearEasing)
+                animation = tween(1350, easing = LinearEasing)
             ),
             label = "spinRot"
         )
@@ -550,13 +882,14 @@ private fun SubscriptionStatsGrid(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        val hasLimit = subscriptionInfo.totalBytes > 0L
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             MetricTile(
                 title = "Остаток трафика",
-                value = FormatUtils.formatBytes(subscriptionInfo.remainingBytes),
+                value = if (hasLimit) FormatUtils.formatBytes(subscriptionInfo.remainingBytes) else "Без лимита",
                 tint = MaterialTheme.colorScheme.primary,
                 cardBg = cardBg,
                 modifier = Modifier.weight(1f)
@@ -576,7 +909,7 @@ private fun SubscriptionStatsGrid(
         ) {
             MetricTile(
                 title = "Общий лимит",
-                value = FormatUtils.formatBytes(subscriptionInfo.totalBytes),
+                value = FormatUtils.formatTrafficLimit(subscriptionInfo.totalBytes),
                 tint = MaterialTheme.colorScheme.primary,
                 cardBg = cardBg,
                 modifier = Modifier.weight(1f)
@@ -600,10 +933,10 @@ private fun MetricTile(
     cardBg: Color,
     modifier: Modifier = Modifier
 ) {
+    val tileShape = MaterialTheme.shapes.medium
     Column(
         modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(cardBg)
+            .starfySurface(shape = tileShape, backgroundColor = cardBg)
             .padding(16.dp)
     ) {
         Text(
@@ -625,11 +958,11 @@ private fun DatesDetailCard(
     subscriptionInfo: SubscriptionInfo,
     cardBg: Color
 ) {
+    val shape = MaterialTheme.shapes.large
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(cardBg)
+            .starfySurface(shape = shape, backgroundColor = cardBg)
             .padding(18.dp)
     ) {
         Text(
@@ -711,11 +1044,11 @@ private fun SubscriptionUrlCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val shape = MaterialTheme.shapes.large
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(cardBg)
+            .starfySurface(shape = shape, backgroundColor = cardBg)
             .padding(18.dp)
     ) {
         Row(
@@ -819,7 +1152,7 @@ private fun ProviderLinkRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cardBg, shape)
+            .starfySurface(shape = shape, backgroundColor = cardBg)
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically

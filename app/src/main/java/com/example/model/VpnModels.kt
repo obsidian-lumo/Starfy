@@ -5,6 +5,7 @@ import com.example.ui.theme.AppThemeColor
 import com.example.ui.theme.CornerStyle
 import com.example.ui.theme.SpeedUnit
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.UiStyle
 
 enum class ConnectionState {
     DISCONNECTED,
@@ -75,6 +76,7 @@ data class VpnServer(
 
 @Immutable
 data class SubscriptionInfo(
+    val id: String = "default",
     val url: String = "",
     val title: String = "Нет активной подписки",
     val uploadBytes: Long = 0L,
@@ -120,11 +122,12 @@ data class AppSettings(
     val dnsProvider: String = "Cloudflare DoH (1.1.1.1)",
     val protocolMode: String = "Авто (Рекомендуется)",
     val notificationsEnabled: Boolean = true,
-    val themeColor: AppThemeColor = AppThemeColor.CYAN,
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeColor: AppThemeColor = AppThemeColor.MONOCHROME_WHITE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledMode: Boolean = false,
     val dynamicColor: Boolean = false,
     val cornerStyle: CornerStyle = CornerStyle.ROUNDED,
+    val uiStyle: UiStyle = UiStyle.STANDARD,
     val speedUnit: SpeedUnit = SpeedUnit.BYTES,
     val hapticFeedback: Boolean = true,
     val showLiveGraph: Boolean = true,

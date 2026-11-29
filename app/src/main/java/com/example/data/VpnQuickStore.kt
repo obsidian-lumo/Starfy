@@ -77,6 +77,45 @@ object VpnQuickStore {
         }
     }
 
+    fun saveSubscriptionServers(context: Context, subscriptionId: String, servers: List<VpnServer>) {
+        val file = File(context.filesDir, subscriptionServersFileName(subscriptionId))
+        if (servers.isEmpty()) {
+            file.delete()
+            return
+        }
+        try {
+            val array = JSONArray()
+            servers.forEach { srv -> array.put(serverToJson(srv)) }
+            file.writeText(array.toString())
+        } catch (_: Exception) {
+            // Best-effort local cache
+        }
+    }
+
+    fun loadSubscriptionServers(context: Context, subscriptionId: String): List<VpnServer> {
+        val file = File(context.filesDir, subscriptionServersFileName(subscriptionId))
+        if (!file.exists()) return emptyList()
+        return try {
+            val array = JSONArray(file.readText())
+            val list = ArrayList<VpnServer>(array.length())
+            for (i in 0 until array.length()) {
+                list.add(jsonToServer(array.getJSONObject(i)))
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun deleteSubscriptionServers(context: Context, subscriptionId: String) {
+        File(context.filesDir, subscriptionServersFileName(subscriptionId)).delete()
+    }
+
+    private fun subscriptionServersFileName(subscriptionId: String): String {
+        val safe = subscriptionId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return "servers_sub_$safe.json"
+    }
+
     fun resolveQuickConnectServer(context: Context): VpnServer? {
         if (!isSubscriptionConfigured(context)) return null
         return loadSelectedServer(context) ?: loadCachedServers(context).firstOrNull()

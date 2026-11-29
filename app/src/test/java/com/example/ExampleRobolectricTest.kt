@@ -149,35 +149,49 @@ class ExampleRobolectricTest {
         )
         val root = org.json.JSONObject(finalJson)
 
-        // Check TUN MTU 1280 & no geoip:private crash
+        // Check TUN MTU 1280 & routeOnly sniffing (critical for Telegram MTProto DCs)
         val tunInbound = root.getJSONArray("inbounds").getJSONObject(0)
         assertEquals("tun", tunInbound.getString("protocol"))
         assertEquals(1280, tunInbound.getJSONObject("settings").getInt("mtu"))
+        assertTrue(tunInbound.getJSONObject("sniffing").getBoolean("routeOnly"))
+
         val rules = root.getJSONObject("routing").getJSONArray("rules")
+        val ruleTags = (0 until rules.length()).map { rules.getJSONObject(it).optString("ruleTag") }
         val allRulesStr = rules.toString().replace("\\/", "/")
         assertFalse(allRulesStr.contains("geoip:private"))
         assertTrue(allRulesStr.contains("100.64.0.0/10"))
 
-        // Check fragment-out & dialerProxy without unsafe tcpFastOpen
+        // Check fragment-out & dialerProxy without unsafe tcpFastOpen or mux stalls
         assertTrue(finalJson.contains("\"fragment-out\""))
         assertTrue(finalJson.contains("\"dialerProxy\":\"fragment-out\""))
         assertTrue(finalJson.contains("\"noises\""))
         assertFalse(finalJson.contains("\"tcpFastOpen\":true"))
+        assertFalse(finalJson.contains("\"xudpProxyUDP443\""))
 
-        // Check Telegram is explicitly forced through proxy and never leaked via direct RU CIDRs
-        assertTrue(allRulesStr.contains("\"ruleTag\":\"proxy-telegram-domains\""))
-        assertTrue(allRulesStr.contains("\"ruleTag\":\"proxy-telegram-cidrs\""))
+        // Check Telegram is placed strictly ABOVE block-quic-lte and direct RU CIDRs
+        val tgDomIdx = ruleTags.indexOf("proxy-telegram-domains")
+        val tgIpIdx = ruleTags.indexOf("proxy-telegram-cidrs")
+        val blockIpv6Idx = ruleTags.indexOf("block-ipv6-disabled")
+        val blockQuicIdx = ruleTags.indexOf("block-quic-lte")
+        val ruDomIdx = ruleTags.indexOf("direct-ru-domains")
+        assertTrue(tgDomIdx >= 0 && tgIpIdx > tgDomIdx)
+        assertTrue(blockIpv6Idx > tgIpIdx)
+        assertTrue(blockQuicIdx > tgIpIdx)
+        assertTrue(ruDomIdx > tgIpIdx)
+
         assertTrue(allRulesStr.contains("domain:telegram.org"))
         assertTrue(allRulesStr.contains("95.161.64.0/20"))
         assertTrue(allRulesStr.contains("149.154.160.0/20"))
+        assertTrue(allRulesStr.contains("5.28.192.0/18"))
         assertFalse(com.example.vpn.VpnBypassEngine.RUSSIAN_BYPASS_CIDRS.contains("95.161.0.0/16"))
 
-        // Check RU bypasses, QUIC block, AdBlock, DNS, and stats
+        // Check RU bypasses, QUIC block, AdBlock, DNS module tag/hosts, and stats
         assertTrue(allRulesStr.contains("domain:gosuslugi.ru"))
         assertTrue(allRulesStr.contains("domain:sberbank.ru"))
-        assertTrue(allRulesStr.contains("\"ruleTag\":\"block-quic-lte\""))
         assertTrue(allRulesStr.contains("\"ruleTag\":\"block-ads\""))
-        val dnsStr = root.getJSONObject("dns").toString().replace("\\/", "/")
+        val dnsObj = root.getJSONObject("dns")
+        assertEquals("dns-module", dnsObj.getString("tag"))
+        val dnsStr = dnsObj.toString().replace("\\/", "/")
         assertTrue(dnsStr.contains("https://dns.comss.one/dns-query"))
         assertTrue(root.has("stats"))
 
@@ -195,5 +209,113 @@ class ExampleRobolectricTest {
         )
         assertFalse(balancedJson.contains("\"dialerProxy\":\"fragment-out\""))
         assertFalse(balancedJson.contains("\"tcpFastOpen\":true"))
+    }
+
+    @Test
+    fun `subscription link parser handles comment-prefixed base64 sing-box and clash yaml`() {
+        val rawLinks = """
+          vless://11111111-1111-1111-1111-111111111111@nl.example.com:443?security=reality&sni=google.com&pbk=pubkey123&fp=chrome#🇳🇱 Netherlands | Fast
+          hy2://secretPass@fi.example.com:443,10000-20000?sni=fi.example.com&obfs=salamander&obfs-password=salam#🇫🇮 Finland Hy2
+        """.trimIndent()
+        val b64Links = android.util.Base64.encodeToString(rawLinks.toByteArray(), android.util.Base64.NO_WRAP)
+        val payload = """
+          #profile-title: Starfy Happ Sub
+          #subscription-userinfo: upload=1024; download=2048; total=10240; expire=1999999999
+          $b64Links
+        """.trimIndent()
+
+        val servers = com.example.vpn.SubscriptionLinkParser.parsePayload(payload)
+        assertEquals(2, servers.size)
+        assertEquals("VLESS", servers[0].protocol)
+        assertTrue(servers[0].name.contains("Netherlands | Fast"))
+        assertEquals("Hysteria 2", servers[1].protocol)
+        assertTrue((servers[1].rawConfig ?: "").contains("salamander"))
+
+        val singBoxJson = """
+          {
+            "outbounds": [
+              {
+                "type": "vless",
+                "tag": "🇩🇪 Frankfurt Reality",
+                "server": "de.example.com",
+                "server_port": 443,
+                "uuid": "22222222-2222-2222-2222-222222222222",
+                "flow": "xtls-rprx-vision",
+                "tls": {
+                  "enabled": true,
+                  "server_name": "yahoo.com",
+                  "utls": { "enabled": true, "fingerprint": "chrome" },
+                  "reality": { "enabled": true, "public_key": "abc123", "short_id": "1a2b" }
+                }
+              },
+              {
+                "type": "hysteria2",
+                "tag": "🇸🇪 Stockholm Hy2",
+                "server": "se.example.com",
+                "server_port": 8443,
+                "password": "mypassword",
+                "tls": { "enabled": true, "server_name": "se.example.com", "insecure": true }
+              }
+            ]
+          }
+        """.trimIndent()
+        val singServers = com.example.vpn.SubscriptionLinkParser.parsePayload(singBoxJson)
+        assertEquals(2, singServers.size)
+        assertEquals("VLESS", singServers[0].protocol)
+        assertEquals("reality", singServers[0].security)
+        assertTrue((singServers[0].rawConfig ?: "").contains("abc123"))
+        assertEquals("Hysteria 2", singServers[1].protocol)
+        assertTrue((singServers[1].rawConfig ?: "").contains("\"allowInsecure\":true"))
+
+        val clashYaml = """
+          proxies:
+            - name: 🇺🇸 New York Trojan
+              type: trojan
+              server: us.example.com
+              port: 443
+              password: trojan-password
+              sni: us.example.com
+              network: ws
+              ws-opts:
+                path: /ws
+            - name: 🇵🇱 Warsaw VLESS
+              type: vless
+              server: pl.example.com
+              port: 443
+              uuid: 33333333-3333-3333-3333-333333333333
+              tls: true
+              servername: pl.example.com
+              network: grpc
+              grpc-opts:
+                grpc-service-name: gun
+        """.trimIndent()
+        val clashServers = com.example.vpn.SubscriptionLinkParser.parsePayload(clashYaml)
+        assertEquals(2, clashServers.size)
+        assertEquals("Trojan", clashServers[0].protocol)
+        assertEquals("ws", clashServers[0].network)
+        assertEquals("VLESS", clashServers[1].protocol)
+        assertEquals("grpc", clashServers[1].network)
+    }
+
+    @Test
+    fun `ui style defaults to standard system white and persists switching to liquid glass`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val prefs = app.getSharedPreferences("starfy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val vm1 = com.example.ui.VpnViewModel(app)
+        assertEquals(com.example.ui.theme.UiStyle.STANDARD, vm1.appSettings.value.uiStyle)
+        assertEquals(com.example.ui.theme.ThemeMode.SYSTEM, vm1.appSettings.value.themeMode)
+        assertEquals(AppThemeColor.MONOCHROME_WHITE, vm1.appSettings.value.themeColor)
+        assertEquals("Liquid Glass (iOS)", com.example.ui.theme.UiStyle.LIQUID_GLASS.title)
+        assertEquals("Стандартная", com.example.ui.theme.UiStyle.STANDARD.title)
+
+        vm1.setUiStyle(com.example.ui.theme.UiStyle.LIQUID_GLASS)
+        assertEquals(com.example.ui.theme.UiStyle.LIQUID_GLASS, vm1.appSettings.value.uiStyle)
+
+        val vm2 = com.example.ui.VpnViewModel(app)
+        assertEquals(com.example.ui.theme.UiStyle.LIQUID_GLASS, vm2.appSettings.value.uiStyle)
+
+        prefs.edit().clear().commit()
     }
 }

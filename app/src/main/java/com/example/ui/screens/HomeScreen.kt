@@ -114,6 +114,10 @@ import com.example.ui.util.cosmicElevatedSurfaceColor
 import com.example.ui.util.cosmicPressScale
 import com.example.ui.util.rememberSmoothFlingBehavior
 import com.example.ui.util.rememberSmoothLazyListState
+import com.example.ui.util.starfyGlassBorderStroke
+import com.example.ui.util.starfyGlassSheenBrush
+import com.example.ui.util.starfyIsGlassStyle
+import com.example.ui.util.starfySurface
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -124,6 +128,7 @@ fun HomeScreen(
     onNavigateToSubscription: () -> Unit,
     onToggleConnection: () -> Unit,
     listState: LazyListState = rememberSmoothLazyListState(),
+    isPageVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
@@ -160,7 +165,7 @@ fun HomeScreen(
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = cardColor),
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = starfyGlassBorderStroke() ?: androidx.compose.foundation.BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     ),
@@ -216,7 +221,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Вставьте ссылку на подписку или ключ vless://, hy2://, vmess://, trojan://, ss://, wireguard:// — защита LTE и обход ТСПУ работают автоматически",
+                                text = "Вставьте одну или сразу несколько ссылок подписок (с новой строки), либо ключи vless://, hy2://, vmess://, trojan://, ss://, wireguard://",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -227,8 +232,9 @@ fun HomeScreen(
                             OutlinedTextField(
                                 value = inputUrl,
                                 onValueChange = { inputUrl = it },
-                                placeholder = { Text("https://... или vless://...", fontSize = 13.sp) },
-                                singleLine = true,
+                                placeholder = { Text("https://...\nhttps://... или vless://...", fontSize = 13.sp) },
+                                singleLine = false,
+                                maxLines = 4,
                                 shape = MaterialTheme.shapes.medium,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -259,7 +265,7 @@ fun HomeScreen(
                             Button(
                                 onClick = {
                                     if (inputUrl.isNotBlank()) {
-                                        viewModel.setSubscriptionUrl(inputUrl.trim())
+                                        viewModel.addSubscriptions(inputUrl.trim())
                                     } else {
                                         Toast.makeText(context, "Вставьте ссылку подписки", Toast.LENGTH_SHORT).show()
                                     }
@@ -297,6 +303,7 @@ fun HomeScreen(
             ConnectionHeroSection(
                 connectionState = connectionState,
                 isConfigured = subscriptionInfo.isConfigured && selectedServer != null,
+                isPageVisible = isPageVisible,
                 onToggle = {
                     if (subscriptionInfo.isConfigured && selectedServer != null) {
                         if (settings.hapticFeedback) {
@@ -323,16 +330,17 @@ fun HomeScreen(
             AnimatedVisibility(
                 visible = connectionState == ConnectionState.CONNECTED,
                 enter = expandVertically(
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                ) + fadeIn(tween(220)),
+                    animationSpec = spring(stiffness = Spring.StiffnessLow)
+                ) + fadeIn(tween(380, easing = FastOutSlowInEasing)),
                 exit = shrinkVertically(
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                ) + fadeOut(tween(160))
+                    animationSpec = spring(stiffness = Spring.StiffnessLow)
+                ) + fadeOut(tween(280, easing = FastOutSlowInEasing))
             ) {
                 LiveTrafficSection(
                     viewModel = viewModel,
                     speedUnit = settings.speedUnit,
-                    showLiveGraph = settings.showLiveGraph
+                    showLiveGraph = settings.showLiveGraph,
+                    isPageVisible = isPageVisible
                 )
             }
         }
@@ -358,6 +366,7 @@ fun HomeScreen(
 private fun ConnectionHeroSection(
     connectionState: ConnectionState,
     isConfigured: Boolean,
+    isPageVisible: Boolean,
     onToggle: () -> Unit
 ) {
     val isConnected = connectionState == ConnectionState.CONNECTED
@@ -372,13 +381,20 @@ private fun ConnectionHeroSection(
 
     val primaryStatusColor by animateColorAsState(
         targetValue = targetStatusColor,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "hero_status_color"
     )
 
+    val isGlass = starfyIsGlassStyle()
+    val glassSheen = starfyGlassSheenBrush()
+
     val coreContainerColor by animateColorAsState(
-        targetValue = if (isConnected) StatusConnected else MaterialTheme.colorScheme.surfaceVariant,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        targetValue = when {
+            isConnected -> StatusConnected
+            isGlass -> cosmicElevatedSurfaceColor(0.84f)
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        },
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "hero_core_bg"
     )
 
@@ -391,13 +407,24 @@ private fun ConnectionHeroSection(
         )
     }
 
-    val borderBrush = remember(primaryStatusColor) {
-        Brush.linearGradient(
-            colors = listOf(
-                primaryStatusColor,
-                primaryStatusColor.copy(alpha = 0.5f)
+    val borderBrush = remember(primaryStatusColor, isGlass) {
+        if (isGlass) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    primaryStatusColor.copy(alpha = 0.82f),
+                    primaryStatusColor.copy(alpha = 0.32f),
+                    Color.White.copy(alpha = 0.65f)
+                )
             )
-        )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    primaryStatusColor,
+                    primaryStatusColor.copy(alpha = 0.5f)
+                )
+            )
+        }
     }
 
     val pillShape = remember { RoundedCornerShape(20.dp) }
@@ -412,7 +439,7 @@ private fun ConnectionHeroSection(
         },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            stiffness = Spring.StiffnessLow
         ),
         label = "hero_core_scale"
     )
@@ -448,8 +475,12 @@ private fun ConnectionHeroSection(
             AnimatedContent(
                 targetState = statusText,
                 transitionSpec = {
-                    (slideInVertically(tween(200)) { h -> h / 2 } + fadeIn(tween(200)))
-                        .togetherWith(slideOutVertically(tween(160)) { h -> -h / 2 } + fadeOut(tween(150)))
+                    (slideInVertically(tween(340, easing = FastOutSlowInEasing)) { h -> h / 2 } +
+                        fadeIn(tween(340, easing = FastOutSlowInEasing)))
+                        .togetherWith(
+                            slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { h -> -h / 2 } +
+                                fadeOut(tween(240, easing = FastOutSlowInEasing))
+                        )
                 },
                 label = "status_pill_text"
             ) { label ->
@@ -471,9 +502,11 @@ private fun ConnectionHeroSection(
                 .testTag("vpn_toggle_button")
         ) {
             androidx.compose.animation.AnimatedVisibility(
-                visible = isConnected || isConnecting,
-                enter = fadeIn(tween(320)) + scaleIn(initialScale = 0.84f, animationSpec = tween(320)),
-                exit = fadeOut(tween(240)) + scaleOut(targetScale = 0.84f, animationSpec = tween(240))
+                visible = isPageVisible && (isConnected || isConnecting),
+                enter = fadeIn(tween(480, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.84f, animationSpec = tween(480, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(380, easing = FastOutSlowInEasing)) +
+                    scaleOut(targetScale = 0.84f, animationSpec = tween(380, easing = FastOutSlowInEasing))
             ) {
                 PulseHaloRing(color = primaryStatusColor)
             }
@@ -481,6 +514,7 @@ private fun ConnectionHeroSection(
             OrbitalStarRingCanvas(
                 color = primaryStatusColor,
                 isActive = isConnected || isConnecting,
+                animate = isPageVisible,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -512,13 +546,19 @@ private fun ConnectionHeroSection(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (glassSheen != null) Modifier.background(glassSheen, CircleShape) else Modifier)
                 ) {
                     AnimatedContent(
                         targetState = isConnecting,
                         transitionSpec = {
-                            (scaleIn(initialScale = 0.78f, animationSpec = tween(200)) + fadeIn(tween(200)))
-                                .togetherWith(scaleOut(targetScale = 0.78f, animationSpec = tween(150)) + fadeOut(tween(150)))
+                            (scaleIn(initialScale = 0.78f, animationSpec = tween(340, easing = FastOutSlowInEasing)) +
+                                fadeIn(tween(340, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    scaleOut(targetScale = 0.78f, animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                                        fadeOut(tween(260, easing = FastOutSlowInEasing))
+                                )
                         },
                         label = "core_icon_transition"
                     ) { connecting ->
@@ -553,7 +593,10 @@ private fun ConnectionHeroSection(
 
         AnimatedContent(
             targetState = hintText,
-            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            transitionSpec = {
+                fadeIn(tween(340, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(260, easing = FastOutSlowInEasing))
+            },
             label = "hero_hint_text"
         ) { hint ->
             Text(
@@ -574,7 +617,7 @@ private fun PulseHaloRing(color: Color) {
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1700, easing = FastOutSlowInEasing),
+            animation = tween(2500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulseProgress"
@@ -609,6 +652,7 @@ private fun SelectedServerCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = starfyGlassBorderStroke(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("selected_server_card")
@@ -705,7 +749,8 @@ private fun SelectedServerCard(
 private fun LiveTrafficSection(
     viewModel: VpnViewModel,
     speedUnit: SpeedUnit,
-    showLiveGraph: Boolean
+    showLiveGraph: Boolean,
+    isPageVisible: Boolean
 ) {
     val trafficStats by viewModel.trafficStats.collectAsStateWithLifecycle()
 
@@ -715,12 +760,15 @@ private fun LiveTrafficSection(
     ) {
         AnimatedVisibility(
             visible = showLiveGraph,
-            enter = expandVertically() + fadeIn(tween(180)),
-            exit = shrinkVertically() + fadeOut(tween(140))
+            enter = expandVertically(tween(360, easing = FastOutSlowInEasing)) +
+                fadeIn(tween(320, easing = FastOutSlowInEasing)),
+            exit = shrinkVertically(tween(300, easing = FastOutSlowInEasing)) +
+                fadeOut(tween(240, easing = FastOutSlowInEasing))
         ) {
             LiveSpeedWaveCard(
                 speedBps = trafficStats.downloadSpeedBps,
-                speedUnit = speedUnit
+                speedUnit = speedUnit,
+                animate = isPageVisible
             )
         }
 
@@ -777,10 +825,10 @@ private fun TrafficMetricCard(
     modifier: Modifier = Modifier
 ) {
     val cardBg = cosmicCardColor()
+    val shape = MaterialTheme.shapes.medium
     Row(
         modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(cardBg)
+            .starfySurface(shape = shape, backgroundColor = cardBg)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -817,16 +865,17 @@ private fun TrafficMetricCard(
 @Composable
 private fun LiveSpeedWaveCard(
     speedBps: Long,
-    speedUnit: SpeedUnit
+    speedUnit: SpeedUnit,
+    animate: Boolean
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val cardBg = cosmicCardColor()
+    val shape = MaterialTheme.shapes.medium
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(cardBg)
+            .starfySurface(shape = shape, backgroundColor = cardBg)
             .padding(14.dp)
     ) {
         Row(
@@ -859,6 +908,7 @@ private fun LiveSpeedWaveCard(
 
         SpeedWaveCanvas(
             isFlowing = speedBps > 0,
+            animate = animate,
             primaryColor = primaryColor
         )
     }
@@ -867,21 +917,28 @@ private fun LiveSpeedWaveCard(
 @Composable
 private fun SpeedWaveCanvas(
     isFlowing: Boolean,
+    animate: Boolean,
     primaryColor: Color
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "wave_anim")
-    val phaseState = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phase"
-    )
+    val phaseProvider: () -> Float = if (animate) {
+        val infiniteTransition = rememberInfiniteTransition(label = "wave_anim")
+        val anim = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * PI.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "phase"
+        )
+        val provider = { anim.value }
+        provider
+    } else {
+        { 0f }
+    }
     val ampFactorState = animateFloatAsState(
         targetValue = if (isFlowing) 1f else 0.28f,
-        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
         label = "wave_amp"
     )
 
@@ -901,7 +958,7 @@ private fun SpeedWaveCanvas(
                 val midY = size.height * 0.52f
 
                 onDrawBehind {
-                    val phase = phaseState.value
+                    val phase = phaseProvider()
                     val amplitude = (size.height * 0.34f) * ampFactorState.value
                     wavePath.reset()
                     fillPath.reset()
@@ -937,10 +994,13 @@ private fun SubscriptionPreviewCard(
     onClick: () -> Unit
 ) {
     val cardBg = cosmicCardColor(0.64f)
+    val glassSheen = starfyGlassSheenBrush()
     val activeBadgeShape = remember { RoundedCornerShape(8.dp) }
+    val hasError = !subscriptionInfo.errorMessage.isNullOrBlank()
+    val hasLimit = subscriptionInfo.totalBytes > 0L
     val animatedProgress by animateFloatAsState(
-        targetValue = subscriptionInfo.usageRatio,
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        targetValue = if (hasLimit) subscriptionInfo.usageRatio else 0f,
+        animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
         label = "home_sub_progress"
     )
 
@@ -948,6 +1008,7 @@ private fun SubscriptionPreviewCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = starfyGlassBorderStroke(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("subscription_preview_card")
@@ -955,6 +1016,7 @@ private fun SubscriptionPreviewCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
                 .padding(18.dp)
         ) {
             Row(
@@ -962,36 +1024,59 @@ private fun SubscriptionPreviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     StarfyLogoBadge(size = 28.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = subscriptionInfo.title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
+                val badgeColor = if (hasError) MaterialTheme.colorScheme.error else StatusConnected
                 Text(
-                    text = "Активна",
+                    text = if (hasError) "Ошибка" else "Активна",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = StatusConnected,
+                    color = badgeColor,
                     modifier = Modifier
                         .clip(activeBadgeShape)
-                        .background(StatusConnected.copy(alpha = 0.15f))
+                        .background(badgeColor.copy(alpha = 0.15f))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            if (hasError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = subscriptionInfo.errorMessage ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
             LinearProgressIndicator(
-                progress = { animatedProgress },
+                progress = { if (hasLimit) animatedProgress else 1f },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp)),
-                color = MaterialTheme.colorScheme.primary,
+                color = if (hasError) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                } else if (hasLimit) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                },
                 trackColor = MaterialTheme.colorScheme.surface
             )
 
@@ -1002,12 +1087,20 @@ private fun SubscriptionPreviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Использовано: ${FormatUtils.formatBytes(subscriptionInfo.usedBytes)} / ${FormatUtils.formatBytes(subscriptionInfo.totalBytes)}",
+                    text = if (hasLimit) {
+                        "Использовано: ${FormatUtils.formatBytes(subscriptionInfo.usedBytes)} / ${FormatUtils.formatBytes(subscriptionInfo.totalBytes)}"
+                    } else {
+                        "Использовано: ${FormatUtils.formatBytes(subscriptionInfo.usedBytes)} / ∞"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Осталось: ${FormatUtils.formatBytes(subscriptionInfo.remainingBytes)}",
+                    text = if (hasLimit) {
+                        "Осталось: ${FormatUtils.formatBytes(subscriptionInfo.remainingBytes)}"
+                    } else {
+                        "Без лимита"
+                    },
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -1019,12 +1112,11 @@ private fun SubscriptionPreviewCard(
 @Composable
 private fun AnnouncementBanner(announcement: String) {
     val cardBg = cosmicCardColor(0.45f)
+    val shape = MaterialTheme.shapes.medium
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(cardBg)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+            .starfySurface(shape = shape, backgroundColor = cardBg)
             .padding(14.dp),
         verticalAlignment = Alignment.Top
     ) {

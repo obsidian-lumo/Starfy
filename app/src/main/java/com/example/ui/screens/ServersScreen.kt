@@ -2,10 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Search
@@ -47,8 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,12 +71,14 @@ import com.example.ui.VpnViewModel
 import com.example.ui.components.StarfyLogoBadge
 import com.example.ui.theme.StatusConnected
 import com.example.ui.theme.StatusConnecting
-import com.example.ui.util.cosmicBounceClick
 import com.example.ui.util.cosmicCardColor
 import com.example.ui.util.cosmicElevatedSurfaceColor
 import com.example.ui.util.cosmicSelectedCardColor
 import com.example.ui.util.rememberSmoothFlingBehavior
 import com.example.ui.util.rememberSmoothLazyListState
+import com.example.ui.util.starfyGlassBorderStroke
+import com.example.ui.util.starfyIsGlassStyle
+import com.example.ui.util.starfySurface
 
 private val BadgeCornerShape = RoundedCornerShape(4.dp)
 private val PingBadgeShape = RoundedCornerShape(10.dp)
@@ -126,7 +124,7 @@ fun ServersScreen(
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = emptyCardColor),
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = starfyGlassBorderStroke() ?: androidx.compose.foundation.BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     ),
@@ -209,8 +207,10 @@ fun ServersScreen(
                 trailingIcon = {
                     AnimatedVisibility(
                         visible = searchQuery.isNotEmpty(),
-                        enter = scaleIn(tween(150)) + fadeIn(tween(150)),
-                        exit = scaleOut(tween(120)) + fadeOut(tween(120))
+                        enter = scaleIn(tween(280, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(280, easing = FastOutSlowInEasing)),
+                        exit = scaleOut(tween(220, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(220, easing = FastOutSlowInEasing))
                     ) {
                         IconButton(onClick = { viewModel.setSearchQuery("") }) {
                             Icon(
@@ -271,7 +271,10 @@ fun ServersScreen(
                 ) {
                     AnimatedContent(
                         targetState = isTestingAllPings,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                        transitionSpec = {
+                            fadeIn(tween(280, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(220, easing = FastOutSlowInEasing))
+                        },
                         label = "ping_all_button_state"
                     ) { testing ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,15 +319,7 @@ fun ServersScreen(
                         cardBg = cardBg,
                         selectedCardBg = selectedCardBg,
                         onSelect = onSelectServer,
-                        onTestPing = onTestPingServer,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            fadeOutSpec = tween(durationMillis = 140)
-                        )
+                        onTestPing = onTestPingServer
                     )
                 }
                 item(key = "bottom_spacer", contentType = "spacer") {
@@ -342,34 +337,24 @@ private fun ServerCategoryChip(
     unselectedBg: Color,
     onClick: () -> Unit
 ) {
-    val chipBg by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else unselectedBg,
-        animationSpec = tween(190, easing = FastOutSlowInEasing),
-        label = "cat_chip_bg"
-    )
-    val chipText by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(190, easing = FastOutSlowInEasing),
-        label = "cat_chip_fg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        animationSpec = tween(190, easing = FastOutSlowInEasing),
-        label = "cat_chip_border"
-    )
+    val isGlass = starfyIsGlassStyle()
+    val chipBg = if (isSelected) MaterialTheme.colorScheme.primary else unselectedBg
+    val chipText = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isGlass -> Color.White.copy(alpha = 0.20f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
     val shape = MaterialTheme.shapes.small
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .height(34.dp)
-            .cosmicBounceClick(
-                pressedScale = 0.94f,
-                shape = shape,
-                onClick = onClick
-            )
+            .clip(shape)
             .background(chipBg, shape)
             .border(width = 1.dp, color = borderColor, shape = shape)
+            .clickable(onClick = onClick)
             .padding(horizontal = 14.dp)
     ) {
         Text(
@@ -394,16 +379,15 @@ private fun ServerListItem(
 ) {
     val rowShape = MaterialTheme.shapes.medium
     val bgColor = if (isSelected) selectedCardBg else cardBg
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
     val onRowClick = remember(server.id, onSelect) { { onSelect(server) } }
     val onPingClick = remember(server.id, onTestPing) { { onTestPing(server) } }
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(rowShape)
-            .background(bgColor, rowShape)
-            .border(1.5.dp, borderColor, rowShape)
+            .starfySurface(shape = rowShape, backgroundColor = bgColor, isSelected = isSelected)
             .clickable(onClick = onRowClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("server_item_${server.id}"),
@@ -414,7 +398,7 @@ private fun ServerListItem(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
         ) {
             Text(text = server.flag, fontSize = 22.sp)
         }
@@ -438,7 +422,7 @@ private fun ServerListItem(
                     modifier = Modifier
                         .padding(end = 6.dp)
                         .clip(BadgeCornerShape)
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
 
@@ -468,7 +452,7 @@ private fun ServerListItem(
             modifier = Modifier
                 .padding(horizontal = 8.dp)
                 .clip(PingBadgeShape)
-                .background(MaterialTheme.colorScheme.surface)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                 .clickable(onClick = onPingClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
@@ -479,7 +463,7 @@ private fun ServerListItem(
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
                             strokeWidth = 1.5.dp,
-                            color = MaterialTheme.colorScheme.primary
+                            color = primaryColor
                         )
                     }
                     pingMs != null && pingMs > 0 -> {
@@ -527,13 +511,30 @@ private fun ServerListItem(
             }
         }
 
-        RadioButton(
-            selected = isSelected,
-            onClick = onRowClick,
-            colors = RadioButtonDefaults.colors(
-                selectedColor = MaterialTheme.colorScheme.primary,
-                unselectedColor = MaterialTheme.colorScheme.outline
-            )
-        )
+        // Lightweight selection indicator (zero Material RadioButton animators per list item)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isSelected) primaryColor else Color.Transparent,
+                    CircleShape
+                )
+                .border(
+                    width = 1.5.dp,
+                    color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape
+                )
+        ) {
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Выбран сервер",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
     }
 }
