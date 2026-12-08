@@ -1,6 +1,6 @@
 {
-  "name": "Starfy",
-  "description": "Космический клиент прокси и подписок Starfy с VLESS Reality, Hysteria 2, умной маршрутизацией и живой статистикой трафика",
+  "name": "Twelve VPN",
+  "description": "Элегантный Material 3 VPN клиент Twelve VPN с VLESS/Reality, умной маршрутизацией и статистикой трафика",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Starfy"
+rootProject.name = "Twelve VPN"
 
 include(":app")
